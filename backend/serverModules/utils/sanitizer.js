@@ -4,16 +4,7 @@ function sanitizeString(input, maxLength = 50) {
   // Strip HTML tags and dangerous characters
   let sanitized = input
     .replace(/<[^>]*>/g, '') // remove HTML tags
-    .replace(/[&<>"']/g, (match) => {
-      const entities = {
-        '&': '&amp;',
-        '<': '&lt;',
-        '>': '&gt;',
-        '"': '&quot;',
-        "'": '&#x27;',
-      };
-      return entities[match] || match;
-    })
+    .replace(/[\u0000-\u001f\u007f]/g, ' ')
     .trim();
 
   if (sanitized.length > maxLength) {

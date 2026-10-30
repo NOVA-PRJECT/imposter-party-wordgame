@@ -1,481 +1,202 @@
+const crypto = require('crypto');
 const {
-  createRoom,
-  joinRoom,
-  changePlayerColor,
-  findRoomBySocketId,
-  deleteRoom,
-  safePlayerList,
+  createRoom, joinRoom, changePlayerColor, findRoomBySocketId, deleteRoom, safePlayerList, rooms,
 } = require('../serverModules/roomManager');
 const {
-  startGame,
-  nextRound,
-  submitVote,
-  tallyVotes,
-  checkWinCondition,
-  submitWordGuess,
+  startGame, nextRound, callVote, submitVote, checkWinCondition, submitWordGuess,
+  phasePayload, getRole, finishGame, maybeCompleteVoting, playAgain,
 } = require('../serverModules/gameManager');
 const { getCategories } = require('../serverModules/utils/wordLoader');
-const { getMaxImposters } = require('../serverModules/utils/imposterRules');
 const { sanitizeString } = require('../serverModules/utils/sanitizer');
+const { validateSettings } = require('../serverModules/utils/settings');
 
-// Socket event rate limiter map (Socket ID -> timestamps array)
-const socketRateLimits = new Map();
+const DISCONNECT_GRACE_MS = 60000;
 
-function isRateLimited(socketId) {
-  const now = Date.now();
-  const timestamps = socketRateLimits.get(socketId) || [];
-  const recent = timestamps.filter(t => now - t < 3000);
-  
-  if (recent.length >= 10) {
-    return true;
-  }
-  
-  recent.push(now);
-  socketRateLimits.set(socketId, recent);
-  return false;
+function roomView(room, player) {
+  return {
+    ...phasePayload(room), code: room.code, myId: player.id,
+    myRole: getRole(room, player), myVote: player.vote,
+    voteResult: room.voteResult ? { ...room.voteResult, players: safePlayerList(room) } : null,
+    settings: room.settings, categories: getCategories(), customWords: room.customWords,
+  };
 }
 
-function initSocketServer(io) {
-  io.on('connection', (socket) => {
-    socket.use(([event, ...args], next) => {
-      if (isRateLimited(socket.id)) {
-        return next(new Error('Rate limit exceeded. Please slow down.'));
+function requireRoom(socket, { host = false, lobby = false } = {}) {
+  const room = findRoomBySocketId(socket.id);
+  if (!room) throw new Error('You are not in a room. Please rejoin.');
+  const player = room.players.find(p => p.socketId === socket.id);
+  if (host && room.hostId !== player.id) throw new Error('Only the host can do this');
+  if (lobby && room.phase !== 'lobby') throw new Error('Room settings can only change in the lobby');
+  room.lastActive = Date.now();
+  return room;
+}
+
+function ensureNotInRoom(socket, code) {
+  const existing = findRoomBySocketId(socket.id);
+  if (existing && existing.code !== code) throw new Error('Leave your current room first');
+}
+
+function customWord(input) {
+  const word = sanitizeString(input.word, 40);
+  const meaning = sanitizeString(input.meaning, 100);
+  const hint = sanitizeString(input.hint, 20);
+  if (!word) throw new Error('Word cannot be empty');
+  if (!hint || /\s/.test(hint)) throw new Error('Hint must be one word with no spaces');
+  return { word, meaning, hint };
+}
+
+function initSocketServer(io, { disconnectGraceMs = DISCONNECT_GRACE_MS } = {}) {
+  io.on('connection', socket => {
+    let timestamps = [];
+    socket.use(([event], next) => {
+      const now = Date.now();
+      timestamps = timestamps.filter(t => now - t < 3000);
+      if (timestamps.length >= 30 && event !== 'room:leave') {
+        socket.emit('error', { message: 'Please slow down and try again.', code: 'RATE_LIMITED' });
+        return;
       }
+      timestamps.push(now);
       next();
     });
-
-    // room:create
-    socket.on('room:create', ({ playerName, maxPlayers }) => {
-      try {
-        const cleanName = sanitizeString(playerName, 16) || 'Player 1';
-        const { code, player, room, reconnectToken } = createRoom(socket.id, cleanName, maxPlayers);
-        socket.join(code);
-
-        const safeRoomView = {
-          code: room.code,
-          players: safePlayerList(room),
-          settings: room.settings,
-          categories: getCategories(),
-          customWords: room.customWords || [],
-        };
-
-        socket.emit('room:created', { code, player, room: safeRoomView, reconnectToken });
-      } catch (err) {
-        socket.emit('error', { message: err.message });
-      }
-    });
-
-    // room:join
-    socket.on('room:join', ({ code, playerName, reconnectToken }) => {
-      try {
-        const cleanCode = sanitizeString(code, 6).toUpperCase();
-        const cleanName = sanitizeString(playerName, 16) || 'Player';
-
-        const { room, newPlayer, isRejoining } = joinRoom(cleanCode, socket.id, cleanName, reconnectToken);
-        socket.join(room.code);
-
-        const safeRoomView = {
-          code: room.code,
-          players: safePlayerList(room),
-          settings: room.settings,
-          categories: getCategories(),
-          customWords: room.customWords || [],
-        };
-
-        socket.emit('room:joined', {
-          room: safeRoomView,
-          myColor: newPlayer.color,
-          reconnectToken: newPlayer.reconnectToken,
-        });
-        io.to(room.code).emit('room:updated', { players: safePlayerList(room) });
-
-        if (isRejoining && room.phase !== 'lobby') {
-          const player = room.players.find(p => p.id === socket.id);
-          if (player) {
-            const imposters = room.players.filter(p => p.isImposter);
-            if (player.isImposter) {
-              const fellowImposters = imposters
-                .filter(imp => imp.id !== player.id)
-                .map(imp => ({ name: imp.name, color: imp.color }));
-
-              socket.emit('game:roleAssigned', {
-                isImposter: true,
-                word: null,
-                meaning: null,
-                hint: room.settings.hintMode ? room.currentHint : null,
-                fellowImposters,
-              });
-            } else {
-              socket.emit('game:roleAssigned', {
-                isImposter: false,
-                word: room.currentWord,
-                meaning: room.settings.meaningMode ? room.currentMeaning : null,
-                hint: null,
-                fellowImposters: [],
-              });
-            }
-          }
-          socket.emit('game:phaseChanged', {
-            phase: room.phase,
-            round: room.round,
-            players: safePlayerList(room),
+    function on(event, handler) {
+      socket.on(event, (input = {}) => {
+        try {
+          if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Invalid request');
+          handler(input);
+        } catch (err) {
+          socket.emit('error', {
+            message: err.message,
+            code: event === 'room:join' && input?.reconnectToken ? 'SESSION_EXPIRED' : 'ACTION_FAILED',
           });
         }
-      } catch (err) {
-        socket.emit('error', { message: err.message });
-      }
+      });
+    }
+    on('room:create', ({ playerName, maxPlayers }) => {
+      ensureNotInRoom(socket);
+      const { code, player, room, reconnectToken } = createRoom(socket.id, sanitizeString(playerName, 16) || 'Player 1', maxPlayers);
+      socket.join(code);
+      socket.emit('room:created', { code, player, room: roomView(room, room.players[0]), reconnectToken });
     });
-
-    // player:colorChange
-    socket.on('player:colorChange', ({ colorId }) => {
-      try {
-        const room = changePlayerColor(socket.id, colorId);
-        io.to(room.code).emit('room:updated', { players: safePlayerList(room) });
-      } catch (err) {
-        socket.emit('error', { message: err.message });
+    on('room:join', ({ code, playerName, reconnectToken }) => {
+      const cleanCode = sanitizeString(code, 6).toUpperCase();
+      ensureNotInRoom(socket, cleanCode);
+      const { room, newPlayer, previousSocketId } = joinRoom(cleanCode, socket.id, sanitizeString(playerName, 16) || 'Player', reconnectToken);
+      if (previousSocketId && previousSocketId !== socket.id) {
+        const previous = io.sockets.sockets.get(previousSocketId);
+        previous?.leave(room.code);
+        previous?.emit('room:sessionReplaced');
       }
+      socket.join(room.code);
+      migrateHost(room, io);
+      socket.emit('room:joined', { room: roomView(room, newPlayer), reconnectToken: newPlayer.reconnectToken });
+      io.to(room.code).emit('room:updated', { players: safePlayerList(room) });
     });
-
-    // room:updateSettings
-    socket.on('room:updateSettings', ({ settings }) => {
-      try {
-        const room = findRoomBySocketId(socket.id);
-        if (!room) return;
-        if (room.hostId !== socket.id) {
-          throw new Error('Only the host can update room settings');
-        }
-
-        if (settings.imposterCount !== undefined) {
-          const maxAllowed = getMaxImposters(room.players.length);
-          if (settings.imposterCount > maxAllowed) {
-            throw new Error(`Max imposters allowed: ${maxAllowed}`);
-          }
-        }
-
-        if (settings.maxPlayers !== undefined) {
-          const newMax = Math.max(3, Math.min(20, parseInt(settings.maxPlayers, 10) || 10));
-          if (newMax < room.players.length) {
-            throw new Error(`Cannot set max players lower than current player count (${room.players.length})`);
-          }
-          settings.maxPlayers = newMax;
-        }
-
-        if (settings.votingTimerSeconds !== undefined) {
-          const timerVal = parseInt(settings.votingTimerSeconds, 10);
-          if (isNaN(timerVal)) {
-            settings.votingTimerSeconds = 10;
-          } else if (timerVal !== 0) {
-            settings.votingTimerSeconds = Math.max(5, Math.min(30, timerVal));
-          } else {
-            settings.votingTimerSeconds = 0;
-          }
-        }
-
-        room.settings = { ...room.settings, ...settings };
-        io.to(room.code).emit('room:settingsUpdated', { settings: room.settings });
-      } catch (err) {
-        socket.emit('error', { message: err.message });
-      }
+    on('player:colorChange', ({ colorId }) => {
+      const room = changePlayerColor(socket.id, colorId);
+      io.to(room.code).emit('room:updated', { players: safePlayerList(room) });
     });
-
-    // room:addCustomWord
-    socket.on('room:addCustomWord', ({ word, meaning, hint }) => {
-      try {
-        const room = findRoomBySocketId(socket.id);
-        if (!room) return;
-        if (room.hostId !== socket.id) {
-          throw new Error('Only the host can add custom words');
-        }
-
-        const cleanWord = sanitizeString(word, 40);
-        const cleanMeaning = sanitizeString(meaning, 100);
-        const cleanHint = sanitizeString(hint, 20);
-
-        if (!cleanHint || cleanHint.includes(' ')) {
-          throw new Error('Hint must be strictly one word with no spaces');
-        }
-
-        if (!cleanWord) {
-          throw new Error('Word cannot be empty');
-        }
-
-        const newCustomWord = {
-          id: Date.now().toString(),
-          word: cleanWord,
-          meaning: cleanMeaning,
-          hint: cleanHint,
-        };
-
-        room.customWords.push(newCustomWord);
-
-        io.to(room.code).emit('room:customWordsUpdated', {
-          customWords: room.customWords,
-          count: room.customWords.length,
-        });
-      } catch (err) {
-        socket.emit('error', { message: err.message });
-      }
+    on('room:updateSettings', ({ settings }) => {
+      const room = requireRoom(socket, { host: true, lobby: true });
+      room.settings = { ...room.settings, ...validateSettings(room, settings) };
+      io.to(room.code).emit('room:settingsUpdated', { settings: room.settings });
     });
-
-    // room:editCustomWord
-    socket.on('room:editCustomWord', ({ index, word, meaning, hint }) => {
-      try {
-        const room = findRoomBySocketId(socket.id);
-        if (!room) return;
-        if (room.hostId !== socket.id) {
-          throw new Error('Only the host can edit custom words');
-        }
-
-        if (index < 0 || index >= room.customWords.length) {
+    function emitCustomWords(room) {
+      io.to(room.code).emit('room:customWordsUpdated', { customWords: room.customWords, count: room.customWords.length });
+    }
+    on('room:addCustomWord', input => {
+      const room = requireRoom(socket, { host: true, lobby: true });
+      if (room.customWords.length >= 200) throw new Error('Maximum 200 custom words per room');
+      room.customWords.push({ id: crypto.randomUUID(), ...customWord(input) });
+      emitCustomWords(room);
+    });
+    for (const action of ['edit', 'delete']) {
+      on(`room:${action}CustomWord`, input => {
+        const room = requireRoom(socket, { host: true, lobby: true });
+        if (!Number.isInteger(input.index) || input.index < 0 || input.index >= room.customWords.length) {
           throw new Error('Invalid custom word index');
         }
-
-        const cleanWord = sanitizeString(word, 40);
-        const cleanMeaning = sanitizeString(meaning, 100);
-        const cleanHint = sanitizeString(hint, 20);
-
-        if (!cleanHint || cleanHint.includes(' ')) {
-          throw new Error('Hint must be strictly one word with no spaces');
-        }
-
-        if (!cleanWord) {
-          throw new Error('Word cannot be empty');
-        }
-
-        room.customWords[index] = {
-          ...room.customWords[index],
-          word: cleanWord,
-          meaning: cleanMeaning,
-          hint: cleanHint,
-        };
-
-        io.to(room.code).emit('room:customWordsUpdated', {
-          customWords: room.customWords,
-          count: room.customWords.length,
-        });
-      } catch (err) {
-        socket.emit('error', { message: err.message });
-      }
+        if (action === 'edit') room.customWords[input.index] = { ...room.customWords[input.index], ...customWord(input) };
+        else room.customWords.splice(input.index, 1);
+        emitCustomWords(room);
+      });
+    }
+    on('room:leave', () => handlePlayerLeave(socket, io));
+    on('game:start', () => startGame(requireRoom(socket, { host: true }), io));
+    on('game:callVote', () => callVote(requireRoom(socket, { host: true }), io));
+    on('game:submitVote', ({ votedForId }) => submitVote(requireRoom(socket), socket.id, votedForId, io));
+    on('game:nextRound', () => nextRound(requireRoom(socket, { host: true }), io));
+    on('game:playAgain', () => {
+      const room = requireRoom(socket, { host: true });
+      if (room.phase !== 'game-over') throw new Error('The game has not finished yet');
+      playAgain(room, io);
     });
-
-    // room:deleteCustomWord
-    socket.on('room:deleteCustomWord', ({ index }) => {
-      try {
-        const room = findRoomBySocketId(socket.id);
-        if (!room) return;
-        if (room.hostId !== socket.id) {
-          throw new Error('Only the host can delete custom words');
-        }
-
-        if (index < 0 || index >= room.customWords.length) {
-          throw new Error('Invalid custom word index');
-        }
-
-        room.customWords.splice(index, 1);
-
-        io.to(room.code).emit('room:customWordsUpdated', {
-          customWords: room.customWords,
-          count: room.customWords.length,
-        });
-      } catch (err) {
-        socket.emit('error', { message: err.message });
-      }
-    });
-
-    // room:leave
-    socket.on('room:leave', () => {
-      handlePlayerLeave(socket, io);
-    });
-
-    // game:start
-    socket.on('game:start', () => {
-      try {
-        const room = findRoomBySocketId(socket.id);
-        if (!room) return;
-        if (room.hostId !== socket.id) {
-          throw new Error('Only the host can start the game');
-        }
-
-        startGame(room, io);
-      } catch (err) {
-        socket.emit('error', { message: err.message });
-      }
-    });
-
-    // game:callVote
-    socket.on('game:callVote', () => {
-      try {
-        const room = findRoomBySocketId(socket.id);
-        if (!room || room.hostId !== socket.id || room.phase !== 'discussion') return;
-
-        room.players.forEach(p => {
-          p.vote = null;
-          p.hasVoted = false;
-          p.voteCount = 0;
-        });
-
-        room.phase = 'voting';
-        const timerSeconds = room.settings.votingTimerSeconds || 0;
-
-        if (room.votingTimerRef) {
-          clearTimeout(room.votingTimerRef);
-          room.votingTimerRef = null;
-        }
-
-        if (timerSeconds > 0) {
-          room.votingTimerRef = setTimeout(() => {
-            tallyVotes(room.code, io);
-          }, timerSeconds * 1000);
-        }
-
-        io.to(room.code).emit('game:phaseChanged', {
-          phase: 'voting',
-          players: safePlayerList(room),
-          timerSeconds,
-          serverTimestamp: Date.now(),
-        });
-      } catch (err) {
-        socket.emit('error', { message: err.message });
-      }
-    });
-
-    // game:submitVote
-    socket.on('game:submitVote', ({ votedForId }) => {
-      try {
-        const room = findRoomBySocketId(socket.id);
-        if (!room || room.phase !== 'voting') return;
-
-        submitVote(room, socket.id, votedForId, io);
-      } catch (err) {
-        socket.emit('error', { message: err.message });
-      }
-    });
-
-    // game:nextRound
-    socket.on('game:nextRound', () => {
-      try {
-        const room = findRoomBySocketId(socket.id);
-        if (!room || room.hostId !== socket.id || room.phase !== 'vote-result') return;
-
-        nextRound(room, io);
-      } catch (err) {
-        socket.emit('error', { message: err.message });
-      }
-    });
-
-    // game:playAgain
-    socket.on('game:playAgain', () => {
-      try {
-        const room = findRoomBySocketId(socket.id);
-        if (!room || room.hostId !== socket.id || room.phase !== 'game-over') return;
-
-        room.phase = 'lobby';
-        room.round = 0;
-        room.players.forEach(p => {
-          p.isAlive = true;
-          p.isImposter = false;
-          p.vote = null;
-          p.hasVoted = false;
-          p.voteCount = 0;
-        });
-
-        io.to(room.code).emit('game:phaseChanged', {
-          phase: 'lobby',
-          players: safePlayerList(room),
-        });
-      } catch (err) {
-        socket.emit('error', { message: err.message });
-      }
-    });
-
-    // game:guessWord
-    socket.on('game:guessWord', ({ guess }) => {
-      try {
-        const room = findRoomBySocketId(socket.id);
-        if (!room) return;
-        submitWordGuess(room, socket.id, guess, io);
-      } catch (err) {
-        socket.emit('error', { message: err.message });
-      }
-    });
-
-    // disconnect
-    socket.on('disconnect', () => {
-      socketRateLimits.delete(socket.id);
-      handlePlayerLeave(socket, io, true);
-    });
+    on('game:guessWord', ({ guess }) => submitWordGuess(requireRoom(socket), socket.id, guess, io));
+    socket.on('disconnect', () => handlePlayerLeave(socket, io, true, disconnectGraceMs));
   });
 }
 
-function handlePlayerLeave(socket, io, isDisconnecting = false) {
-  const room = findRoomBySocketId(socket.id);
-  if (!room) return;
-
-  const player = room.players.find(p => p.id === socket.id);
-  if (!player) return;
-
-  if (isDisconnecting) {
-    player.disconnected = true;
-    player.disconnectExpiresAt = Date.now() + 10000;
-
-    // Immediately broadcast updated player list so all clients see offline countdown
-    io.to(room.code).emit('room:updated', { players: safePlayerList(room) });
-
-    if (player.disconnectTimer) {
-      clearTimeout(player.disconnectTimer);
-    }
-
-    player.disconnectTimer = setTimeout(() => {
-      removePlayerAndMigrateHost(room, socket.id, io);
-    }, 10000);
-  } else {
-    removePlayerAndMigrateHost(room, socket.id, io);
-  }
+function migrateHost(room, io) {
+  const current = room.players.find(p => p.id === room.hostId && !p.disconnected);
+  const host = current || room.players.find(p => !p.disconnected) || room.players[0];
+  if (!host) return;
+  const changed = room.hostId !== host.id;
+  room.hostId = host.id;
+  room.players.forEach(p => { p.isHost = p.id === host.id; });
+  if (changed) io.to(room.code).emit('room:hostMigrated', {
+    newHostId: host.id, newHostName: host.name, newHostColor: host.color,
+  });
 }
 
-function removePlayerAndMigrateHost(room, socketId, io) {
-  room.players = room.players.filter(p => p.id !== socketId);
+function handlePlayerLeave(socket, io, disconnecting = false, disconnectGraceMs = DISCONNECT_GRACE_MS) {
+  const room = findRoomBySocketId(socket.id);
+  if (!room) return;
+  const player = room.players.find(p => p.socketId === socket.id);
+  socket.leave(room.code);
+  room.lastActive = Date.now();
+  if (disconnecting) {
+    player.disconnected = true;
+    player.disconnectExpiresAt = Date.now() + disconnectGraceMs;
+    clearTimeout(player.disconnectTimer);
+    player.disconnectTimer = setTimeout(() => {
+      if (rooms.get(room.code) === room && player.disconnected) removePlayer(room, player.id, io);
+    }, disconnectGraceMs);
+    migrateHost(room, io);
+    io.to(room.code).emit('room:updated', { players: safePlayerList(room) });
+    maybeCompleteVoting(room, io);
+  } else removePlayer(room, player.id, io);
+}
 
-  if (room.players.length === 0) {
-    deleteRoom(room.code);
-    return;
+function removePlayer(room, playerId, io) {
+  const removed = room.players.find(p => p.id === playerId);
+  if (!removed) return;
+  clearTimeout(removed.disconnectTimer);
+  room.players = room.players.filter(p => p.id !== playerId);
+  if (!room.players.length) return deleteRoom(room.code);
+  // A departed target is no longer a valid ballot. Let those voters choose again.
+  room.players.forEach(p => {
+    if (p.vote === playerId) { p.vote = null; p.hasVoted = false; }
+    p.voteCount = 0;
+  });
+  if (room.phase === 'proceeding') {
+    room.voteBreakdown = room.players.map(target => ({
+      targetId: target.id,
+      voters: room.players.filter(p => p.vote === target.id)
+        .map(p => ({ id: p.id, name: p.name, color: p.color })),
+    }));
   }
-
-  const hostLeft = room.hostId === socketId;
-  if (hostLeft) {
-    const nextPlayer = room.players.find(p => !p.disconnected) || room.players[0];
-    if (nextPlayer) {
-      nextPlayer.isHost = true;
-      room.hostId = nextPlayer.id;
-      io.to(room.code).emit('room:hostMigrated', {
-        newHostId: nextPlayer.id,
-        newHostName: nextPlayer.name,
-        newHostColor: nextPlayer.color,
-      });
-    }
-  }
-
+  room.players.forEach(p => {
+    const target = room.players.find(target => target.id === p.vote);
+    if (target) target.voteCount++;
+  });
+  migrateHost(room, io);
   io.to(room.code).emit('room:updated', { players: safePlayerList(room) });
-
-  if (room.phase !== 'lobby' && room.phase !== 'game-over') {
-    const winCondition = checkWinCondition(room);
-    if (winCondition) {
-      room.phase = 'game-over';
-      const payload = {
-        eliminated: null,
-        tie: false,
-        players: safePlayerList(room),
-        winCondition,
-        revealedPlayers: room.players.map(p => ({
-          id: p.id,
-          name: p.name,
-          color: p.color,
-          isImposter: p.isImposter,
-          isAlive: p.isAlive,
-        })),
-        word: room.currentWord,
-      };
-      io.to(room.code).emit('game:voteResult', payload);
+  if (!['lobby', 'game-over'].includes(room.phase)) {
+    const win = checkWinCondition(room);
+    if (win) finishGame(room, io, win);
+    else {
+      const wasProceeding = room.phase === 'proceeding';
+      maybeCompleteVoting(room, io);
+      if (wasProceeding) io.to(room.code).emit('game:phaseChanged', phasePayload(room));
     }
   }
 }

@@ -10,7 +10,7 @@ export type GamePhase =
 export type ColorId =
   | 'red' | 'blue' | 'green' | 'purple' | 'yellow' | 'black'
   | 'white' | 'orange' | 'pink' | 'brown' | 'cyan' | 'lime'
-  | 'maroon' | 'rose' | 'banana' | 'coral' | 'gray' | 'tan';
+  | 'maroon' | 'rose' | 'banana' | 'coral' | 'gray' | 'tan' | 'olive' | 'teal';
 
 export interface PlayerColor {
   id: ColorId;
@@ -82,6 +82,7 @@ export interface VoteTargetBreakdown {
 }
 
 export interface VoteResult {
+  timerSeconds?: number;
   eliminated: {
     id: string;
     name: string;
@@ -106,6 +107,7 @@ export interface RevealedPlayer extends Player {
 }
 
 export interface GameState {
+  connectionStatus: 'connecting' | 'connected' | 'reconnecting';
   phase: GamePhase;
   roomCode: string;
   players: Player[];
@@ -123,4 +125,19 @@ export interface GameState {
   customWords: CustomWord[];
   error: string | null;
   guessResult?: { success: boolean; message: string } | null;
+}
+
+export interface RoomSnapshot {
+  code: string;
+  myId: string;
+  phase: GamePhase;
+  players: Player[];
+  settings: RoomSettings;
+  categories: GameState['categories'];
+  customWords: CustomWord[];
+  myRole: MyRole | null;
+  myVote: string | null;
+  voteResult: VoteResult | null;
+  voteBreakdown: VoteTargetBreakdown[];
+  timerSeconds: number | null;
 }

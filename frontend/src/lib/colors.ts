@@ -19,6 +19,8 @@ export const PLAYER_COLORS: PlayerColor[] = [
   { id: 'coral', hex: '#F19D1A', label: 'Coral' },
   { id: 'gray', hex: '#8397A7', label: 'Gray' },
   { id: 'tan', hex: '#928776', label: 'Tan' },
+  { id: 'olive', hex: '#708238', label: 'Olive' },
+  { id: 'teal', hex: '#008080', label: 'Teal' },
 ];
 
 export function getColor(id: string): PlayerColor {

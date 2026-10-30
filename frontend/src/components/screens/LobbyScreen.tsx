@@ -56,20 +56,20 @@ export default function LobbyScreen({ gameState }: LobbyScreenProps) {
 
 
   const allCategoryIds = categories.map(c => c.id);
-  const isAllSelected = selectedCatIds.length === 0 || selectedCatIds.length >= allCategoryIds.length;
+  const isAllSelected = selectedCatIds.length === 0 || allCategoryIds.every(id => selectedCatIds.includes(id));
 
   const getCategorySummaryText = () => {
     if (selectedCatIds.includes('custom_only') && selectedCatIds.length === 1) {
       return `Custom Words Only (${customWords.length})`;
     }
     if (isAllSelected) {
-      return `🔀 All Categories Ticked (${categories.length} Packs)`;
+      return `All ${categories.length} Packs${selectedCatIds.includes('custom_only') ? ' + Custom Words' : ''}`;
     }
     return `🎯 ${selectedCatIds.length} Categories Ticked`;
   };
 
   const handleToggleCategory = (catId: string) => {
-    let nextSelected = isAllSelected ? [...allCategoryIds] : [...selectedCatIds];
+    let nextSelected = selectedCatIds.length === 0 ? [...allCategoryIds] : [...selectedCatIds];
 
     if (nextSelected.includes(catId)) {
       nextSelected = nextSelected.filter(id => id !== catId);
@@ -158,12 +158,18 @@ export default function LobbyScreen({ gameState }: LobbyScreenProps) {
       <div className="bg-surface border border-border rounded-card p-4 sm:p-6 space-y-4 shadow-xl">
         <div className="flex items-center justify-between">
           <h2 className="font-mono text-xs uppercase tracking-wider text-muted">
-            Players ({players.length} / {settings.maxPlayers})
+            Players ({onlinePlayers.length} online / {settings.maxPlayers})
           </h2>
           <span className="text-xs text-muted">
             Max Imposters allowed: <strong className="text-accent">{maxImpostersAllowed}</strong>
           </span>
         </div>
+
+        {players.length > onlinePlayers.length && (
+          <p className="text-xs text-warning">
+            {players.length - onlinePlayers.length} reconnecting. Only online players join the next game.
+          </p>
+        )}
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-h-64 sm:max-h-80 overflow-y-auto pr-1">
           {players.map(p => (

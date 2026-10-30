@@ -6,12 +6,19 @@ interface RoomCodeProps {
 
 export default function RoomCode({ code }: RoomCodeProps) {
   const [copied, setCopied] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
 
-  const handleCopy = () => {
+  const handleCopy = async () => {
     if (!code) return;
-    navigator.clipboard.writeText(code);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopied(true);
+      setCopyFailed(false);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setCopied(false);
+      setCopyFailed(true);
+    }
   };
 
   return (
@@ -29,7 +36,7 @@ export default function RoomCode({ code }: RoomCodeProps) {
         </span>
       </div>
       <span className="text-[11px] text-accent mt-1 h-3 font-medium">
-        {copied ? 'Copied to clipboard!' : 'Tap to copy'}
+        {copied ? 'Copied to clipboard!' : copyFailed ? 'Copy unavailable. Share the code shown above.' : 'Tap to copy'}
       </span>
     </div>
   );

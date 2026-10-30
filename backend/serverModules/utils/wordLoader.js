@@ -1,109 +1,36 @@
 const fs = require('fs');
 const path = require('path');
-
-let wordsCache = null;
-
+let wordsCache;
 function loadWords() {
-  if (!wordsCache) {
-    const filePath = path.join(__dirname, '..', '..', 'data', 'words.json');
-    const rawData = fs.readFileSync(filePath, 'utf-8');
-    wordsCache = JSON.parse(rawData);
-  }
+  if (!wordsCache) wordsCache = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'data', 'words.json'), 'utf8'));
   return wordsCache;
 }
-
 function getCategories() {
-  const data = loadWords();
-  return data.categories.map(cat => ({
-    id: cat.id,
-    label: cat.label,
-  }));
+  return loadWords().categories.map(({ id, label }) => ({ id, label }));
 }
 
-/**
- * Returns a random word from the host's ticked categories guaranteeing no adjacent rounds use words from the same category
- */
-function getRandomWord(categoryParam = 'general', customWords = [], roomState = {}) {
+function getRandomWord(categoryParam = [], customWords = [], roomState = {}) {
   const data = loadWords();
-
-  const lastCategory = roomState?.lastCategory || null;
-  const lastWord = roomState?.lastWord || null;
-  const usedWords = roomState?.usedWords || new Set();
-
-  let targetCategoryIds = [];
-
-  if (Array.isArray(categoryParam) && categoryParam.length > 0) {
-    targetCategoryIds = categoryParam.filter(id => id !== 'custom_only');
-  } else if (typeof categoryParam === 'string' && categoryParam !== 'general' && categoryParam !== 'custom_only') {
-    targetCategoryIds = [categoryParam];
-  } else {
-    // All categories
-    targetCategoryIds = data.categories.map(c => c.id);
-  }
-
-  // Handle custom words only mode
-  if (categoryParam === 'custom_only' || (Array.isArray(categoryParam) && categoryParam.includes('custom_only') && targetCategoryIds.length === 0)) {
-    if (customWords && customWords.length > 0) {
-      const pool = customWords.map(w => ({ ...w, categoryId: 'custom_only' }));
-      const filtered = pool.filter(w => w.word !== lastWord);
-      return (filtered.length > 0 ? filtered : pool)[Math.floor(Math.random() * pool.length)];
-    }
-    // Fallback to all categories if no custom words exist
-    targetCategoryIds = data.categories.map(c => c.id);
-  }
-
-  // Find candidate category objects from dataset matching host's ticked categories
-  let candidateCategories = data.categories.filter(c => targetCategoryIds.includes(c.id));
-  if (candidateCategories.length === 0) {
-    candidateCategories = data.categories;
-  }
-
-  // ANTI-ADJACENCY: Exclude lastCategory if there are multiple ticked categories
-  let nextCategories = candidateCategories.filter(c => c.id !== lastCategory);
-  if (nextCategories.length === 0) {
-    nextCategories = candidateCategories;
-  }
-
-  // Pick random category from candidate list
-  const selectedCategoryObj = nextCategories[Math.floor(Math.random() * nextCategories.length)];
-
-  let wordPool = selectedCategoryObj.words.map(w => ({ ...w, categoryId: selectedCategoryObj.id }));
-
-  // Include custom words if checked
-  if (Array.isArray(categoryParam) && categoryParam.includes('custom_only') && customWords.length > 0) {
-    wordPool.push(...customWords.map(w => ({ ...w, categoryId: 'custom_only' })));
-  }
-
-  // Filter out recent words to avoid duplicate adjacent words
-  let availableWords = wordPool.filter(w => w.word !== lastWord && !usedWords.has(w.word));
-  if (availableWords.length === 0) {
-    availableWords = wordPool.filter(w => w.word !== lastWord);
-  }
-  if (availableWords.length === 0) {
-    availableWords = wordPool;
-  }
-
-  const selectedWordEntry = availableWords[Math.floor(Math.random() * availableWords.length)];
-
-  // Update room state history
-  if (roomState) {
-    roomState.lastCategory = selectedWordEntry.categoryId || selectedCategoryObj.id;
-    roomState.lastWord = selectedWordEntry.word;
-    if (!roomState.usedWords) {
-      roomState.usedWords = new Set();
-    }
-    roomState.usedWords.add(selectedWordEntry.word);
-
-    if (roomState.usedWords.size > 50) {
-      roomState.usedWords.clear();
-    }
-  }
-
-  return selectedWordEntry;
+  // An empty selection means every built-in pack; ['general'] means just that pack.
+  const ids = Array.isArray(categoryParam) ? categoryParam : [categoryParam];
+  const categories = data.categories.filter(c => !ids.length || ids.includes(c.id))
+    .map(c => ({ id: c.id, words: c.words }));
+  if (ids.includes('custom_only') && customWords.length) categories.push({ id: 'custom_only', words: customWords });
+  if (!categories.length) throw new Error('Add custom words or select a word category before starting');
+  let candidates = categories.filter(c => c.id !== roomState.lastCategory);
+  if (!candidates.length) candidates = categories;
+  const category = candidates[Math.floor(Math.random() * candidates.length)];
+  const history = roomState.usedWords || new Set();
+  let pool = category.words.filter(w => w.word !== roomState.lastWord && !history.has(w.word));
+  if (!pool.length) pool = category.words.filter(w => w.word !== roomState.lastWord);
+  if (!pool.length) pool = category.words;
+  if (!pool.length) throw new Error('The selected word pack is empty');
+  const selected = pool[Math.floor(Math.random() * pool.length)];
+  roomState.lastCategory = category.id;
+  roomState.lastWord = selected.word;
+  if (history.size >= 50) history.clear();
+  history.add(selected.word);
+  roomState.usedWords = history;
+  return selected;
 }
-
-module.exports = {
-  loadWords,
-  getCategories,
-  getRandomWord,
-};
+module.exports = { loadWords, getCategories, getRandomWord };

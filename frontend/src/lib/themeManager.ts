@@ -102,8 +102,10 @@ const LOCAL_STORAGE_KEY = 'selectedTheme';
 
 export function getSavedTheme(): string {
   if (typeof window === 'undefined') return 'dark';
-  const saved = localStorage.getItem(LOCAL_STORAGE_KEY);
-  if (saved) return saved;
+  try {
+    const saved = localStorage.getItem(LOCAL_STORAGE_KEY);
+    if (THEMES.some(theme => theme.id === saved)) return saved!;
+  } catch { /* Fall back to the browser preference when storage is blocked. */ }
 
   const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
   return prefersDark ? 'dark' : 'light';
@@ -114,5 +116,5 @@ export function applyTheme(themeId: string) {
 
   const theme = THEMES.find(t => t.id === themeId) || THEMES[0];
   document.documentElement.setAttribute('data-theme', theme.id);
-  localStorage.setItem(LOCAL_STORAGE_KEY, theme.id);
+  try { localStorage.setItem(LOCAL_STORAGE_KEY, theme.id); } catch { /* The theme still applies in this tab. */ }
 }

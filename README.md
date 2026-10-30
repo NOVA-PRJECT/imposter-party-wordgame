@@ -44,3 +44,24 @@
 ### 5. Win Conditions
 * 🟢 **Crewmates Win:** If all Imposters are successfully voted off.
 * 🔴 **Imposters Win:** If Imposters equal or outnumber the surviving Crewmates.
+## Development and verification
+
+Use Node.js 22.12+ (verified with Node 24). Install with `npm ci` in both `backend` and `frontend`.
+
+- Start the server: `npm --prefix backend run dev` (port 4000 by default).
+- Start the browser app: `npm --prefix frontend run dev` (port 5173 by default).
+- Run server and real Socket.IO multiplayer tests: `npm --prefix backend test`.
+- Run browser state/component tests: `npm --prefix frontend test`.
+- Check TypeScript and build: `npm --prefix frontend run build`.
+
+Set `VITE_BACKEND_URL` in `frontend/.env` to the backend's URL; it is embedded during the frontend build. Set `FRONTEND_URL` in `backend/.env` to the frontend origin (or comma-separated origins). For phone testing, use a backend address reachable from the phones rather than `localhost`.
+
+## Connection and game behavior
+
+The lobby reports online players separately from reconnecting players. At least three **online** players are required to start. A disconnected player has 60 seconds to recover their seat; a refresh or network reconnection automatically rejoins with the private token stored in that tab. Player identity, role, ballot, phase, remaining timer, and results are restored. If the host disconnects, control transfers immediately to a connected player.
+
+Only players online at the start receive roles. A player who was offline at the start can return as a spectator and play the next game. Disconnected seats remain alive during their recovery window if they were participating, but voting does not wait for them. After the recovery window, the seat and its ballots are removed and win conditions are checked. Voting with no timer finishes when all connected, living players have voted. Ties eliminate nobody, and the same word remains in use until that game ends.
+
+Custom-word-only games require at least one custom word. Settings and custom words can only be edited in the lobby. Replay returns everyone to the lobby and clears the previous roles, votes, timers, and result.
+
+Deploy the frontend and backend together because room recovery uses the updated socket protocol. Rooms live in the memory of **one backend process**: restarting the process ends its rooms. Multiple independent replicas cannot share rooms with this storage model. No hosted deployment or physical-phone session is included in the local verification above.

@@ -25,13 +25,13 @@ export default function VotingScreen({ gameState }: VotingScreenProps) {
   const hasVoted = Boolean(me?.hasVoted || myVote);
   const isProceeding = phase === 'proceeding';
 
-  const totalAlive = players.filter(p => p.isAlive).length;
+  const totalAlive = players.filter(p => p.isAlive && !p.disconnected).length;
   const votedCount = voteProgress
     ? voteProgress.votedCount
-    : players.filter(p => p.isAlive && p.hasVoted).length;
+    : players.filter(p => p.isAlive && !p.disconnected && p.hasVoted).length;
 
   const handleConfirmVote = () => {
-    if (selectedTargetId && !hasVoted && !isProceeding) {
+    if (selectedTargetId && selectedPlayer?.isAlive && !selectedPlayer.disconnected && !hasVoted && !isProceeding) {
       playVoteCast();
       actions.submitVote(selectedTargetId);
       setSelectedTargetId(null);
@@ -102,7 +102,7 @@ export default function VotingScreen({ gameState }: VotingScreenProps) {
         </div>
 
         {/* Vote Confirmation Bar / Selected Target Bar */}
-        {selectedPlayer && !hasVoted && !isProceeding && (
+        {selectedPlayer?.isAlive && !selectedPlayer.disconnected && !hasVoted && !isProceeding && (
           <div className="bg-surface2 border-2 border-accent rounded-xl p-3 sm:p-4 flex items-center justify-between animate-fadeIn shadow-lg">
             <div className="text-sm">
               <span className="text-muted block text-xs uppercase font-mono">Confirm Vote For:</span>
@@ -150,7 +150,7 @@ export default function VotingScreen({ gameState }: VotingScreenProps) {
           <div className="text-xs sm:text-sm font-mono">
             {isProceeding ? (
               <span className="text-warning font-bold animate-pulse">
-                Revealing votes... Ejection in 3s!
+                Revealing votes... Ejection in {timer ?? 0}s!
               </span>
             ) : hasVoted ? (
               <span className="text-success font-bold flex items-center gap-1">
@@ -165,7 +165,7 @@ export default function VotingScreen({ gameState }: VotingScreenProps) {
 
           <div className="font-mono text-sm sm:text-base font-black text-primary bg-surface2 px-3.5 py-1.5 rounded border border-border">
             {isProceeding ? 'Ejection In:' : 'Voting Ends In:'}{' '}
-            <span className="text-accent">{timer !== null ? `${timer}s` : '3s'}</span>
+            <span className="text-accent">{timer !== null ? `${timer}s` : 'No timer'}</span>
           </div>
         </div>
 

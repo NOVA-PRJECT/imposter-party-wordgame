@@ -60,6 +60,22 @@ export default function App() {
         <PhaseGate gameState={gameState} />
       )}
 
+      {gameState.roomCode && gameState.error && gameState.phase !== 'lobby' && (
+        <div role="alert" className="fixed bottom-4 left-4 right-4 z-50 p-3 bg-surface border border-danger rounded-card text-danger text-sm flex justify-between gap-3">
+          <span>{gameState.error}</span>
+          <button type="button" onClick={gameState.actions.clearError} aria-label="Dismiss error">✕</button>
+        </div>
+      )}
+
+      {gameState.connectionStatus !== 'connected' && (
+        <div role="status" aria-live="polite" className="fixed inset-0 z-[60] bg-background/95 flex flex-col items-center justify-center gap-4 p-6 text-center">
+          <p className="font-bold text-lg">{gameState.connectionStatus === 'connecting' ? 'Connecting to the game server...' : 'Reconnecting to the game...'}</p>
+          <p className="text-sm text-muted">Keep this page open. Your player will rejoin automatically.</p>
+          {gameState.error && <p className="text-sm text-danger">{gameState.error}</p>}
+          {gameState.roomCode && <button type="button" onClick={gameState.actions.leaveRoom} className="underline text-sm">Leave Room</button>}
+        </div>
+      )}
+
       {/* MULTI-THEME SELECTOR MODAL */}
       {showThemeModal && (
         <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4">

@@ -1,24 +1,29 @@
 // Web Audio API Synthesizer for Among Us Style Sound Effects
 let audioCtx: AudioContext | null = null;
-let isMuted: boolean = localStorage.getItem('imposter_party_muted') === 'true';
+let isMuted = false;
+try { isMuted = localStorage.getItem('imposter_party_muted') === 'true'; } catch { /* Storage may be blocked. */ }
 
 function getAudioContext(): AudioContext | null {
   if (typeof window === 'undefined') return null;
-  if (!audioCtx) {
-    const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
-    if (AudioContextClass) {
-      audioCtx = new AudioContextClass();
+  try {
+    if (!audioCtx) {
+      const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
+      if (AudioContextClass) {
+        audioCtx = new AudioContextClass();
+      }
     }
+    if (audioCtx && audioCtx.state === 'suspended') {
+      audioCtx.resume().catch(() => {});
+    }
+    return audioCtx;
+  } catch {
+    return null;
   }
-  if (audioCtx && audioCtx.state === 'suspended') {
-    audioCtx.resume();
-  }
-  return audioCtx;
 }
 
 export function toggleMute(): boolean {
   isMuted = !isMuted;
-  localStorage.setItem('imposter_party_muted', String(isMuted));
+  try { localStorage.setItem('imposter_party_muted', String(isMuted)); } catch { /* Keep the in-memory setting. */ }
   if (!isMuted) {
     getAudioContext();
     playButtonClick();

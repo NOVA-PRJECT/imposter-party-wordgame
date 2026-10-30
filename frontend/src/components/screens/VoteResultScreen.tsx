@@ -10,22 +10,16 @@ interface VoteResultScreenProps {
 }
 
 export default function VoteResultScreen({ gameState }: VoteResultScreenProps) {
-  const { voteResult, isHost, actions } = gameState;
+  const { voteResult, timer, isHost, actions } = gameState;
   const [revealed, setRevealed] = useState(false);
-  const [countdown, setCountdown] = useState(3);
 
   useEffect(() => {
     const revealTimer = setTimeout(() => {
       setRevealed(true);
     }, 400);
 
-    const countdownInterval = setInterval(() => {
-      setCountdown(prev => (prev > 0 ? prev - 1 : 0));
-    }, 1000);
-
     return () => {
       clearTimeout(revealTimer);
-      clearInterval(countdownInterval);
     };
   }, []);
 
@@ -103,7 +97,7 @@ export default function VoteResultScreen({ gameState }: VoteResultScreenProps) {
       {/* Auto-Advance & Host Actions */}
       <div className="pt-4 border-t border-border text-center space-y-3">
         <div className="text-sm font-mono text-accent font-bold animate-pulse">
-          Starting Next Round in {countdown}s... 🔔
+          {timer === null ? 'Starting Next Round...' : `Starting Next Round in ${timer}s...`} 🔔
         </div>
         {isHost && (
           <Button onClick={actions.nextRound} variant="accent" fullWidth>

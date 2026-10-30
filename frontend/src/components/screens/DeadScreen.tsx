@@ -9,7 +9,7 @@ interface DeadScreenProps {
 }
 
 export default function DeadScreen({ gameState }: DeadScreenProps) {
-  const { players, myRole, actions } = gameState;
+  const { players, myRole, isHost, phase, actions } = gameState;
   const alivePlayers = players.filter(p => p.isAlive);
   const deadPlayers = players.filter(p => !p.isAlive);
 
@@ -21,10 +21,10 @@ export default function DeadScreen({ gameState }: DeadScreenProps) {
           👻 Spectator Mode
         </span>
         <h1 className="text-4xl sm:text-5xl font-black tracking-wider text-white uppercase animate-pulse">
-          YOU ARE DEAD
+          {myRole ? 'YOU ARE DEAD' : 'SPECTATING'}
         </h1>
         <p className="text-xs text-zinc-400 font-mono">
-          You were ejected from the group!
+          {myRole ? 'You were ejected from the group!' : 'You were offline when this game started. Join the next game.'}
         </p>
       </div>
 
@@ -85,6 +85,11 @@ export default function DeadScreen({ gameState }: DeadScreenProps) {
 
       {/* Footer Banner */}
       <div className="w-full pt-4 border-t border-zinc-800 text-center space-y-2">
+        {isHost && phase === 'discussion' && (
+          <button type="button" onClick={actions.callVote} className="w-full py-3 rounded-card border border-zinc-500 text-white font-bold">
+            Call Vote
+          </button>
+        )}
         <p className="text-xs text-zinc-500 font-mono animate-pulse">
           Spectating live game... Next full game starts soon!
         </p>

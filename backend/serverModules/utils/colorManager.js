@@ -1,7 +1,7 @@
 const ALL_COLORS = [
   'red', 'blue', 'green', 'purple', 'yellow', 'black',
   'white', 'orange', 'pink', 'brown', 'cyan', 'lime',
-  'maroon', 'rose', 'banana', 'coral', 'gray', 'tan'
+  'maroon', 'rose', 'banana', 'coral', 'gray', 'tan', 'olive', 'teal'
 ];
 
 function getNextAvailableColor(usedColors) {

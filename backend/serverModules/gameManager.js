@@ -2,300 +2,241 @@ const { getRandomWord } = require('./utils/wordLoader');
 const { getMaxImposters } = require('./utils/imposterRules');
 const { safePlayerList, rooms } = require('./roomManager');
 
-function startGame(room, io) {
-  const playerCount = room.players.filter(p => !p.disconnected).length;
-if (playerCount < 3) {
-  throw new Error('Need at least 3 players to start game');
+function clearGameTimers(room) {
+  for (const key of ['votingTimerRef', 'proceedingTimerRef', 'nextRoundTimerRef']) {
+    clearTimeout(room[key]);
+    room[key] = null;
+  }
+  room.phaseEndsAt = null;
 }
 
-  const maxImpostersAllowed = getMaxImposters(playerCount);
-  if (room.settings.imposterCount > maxImpostersAllowed) {
-    throw new Error(`Maximum ${maxImpostersAllowed} imposter(s) allowed for ${playerCount} players`);
-  }
-
-  const categoryParam = (room.settings.selectedCategories && room.settings.selectedCategories.length > 0)
-    ? room.settings.selectedCategories
-    : room.settings.wordCategory;
-
-  // Pass categoryParam & room state to enforce anti-adjacency across ticked categories
-  const selectedEntry = getRandomWord(categoryParam, room.customWords, room);
-  room.currentWord = selectedEntry.word;
-  room.currentMeaning = selectedEntry.meaning;
-  room.currentHint = selectedEntry.hint;
-
-  room.players.forEach(p => {
-    p.isAlive = true;
-    p.isImposter = false;
-    p.vote = null;
-    p.hasVoted = false;
-    p.voteCount = 0;
-  });
-
-  const playerIndices = Array.from({ length: playerCount }, (_, i) => i);
-  const imposterIndices = new Set();
-  while (imposterIndices.size < room.settings.imposterCount) {
-    const randIndex = Math.floor(Math.random() * playerIndices.length);
-    imposterIndices.add(playerIndices[randIndex]);
-  }
-
-  imposterIndices.forEach(idx => {
-    room.players[idx].isImposter = true;
-  });
-
-  room.round = 1;
-
-  // Direct transition to Discussion phase
-  room.phase = 'discussion';
-
-  emitRoles(room, io);
-
-  io.to(room.code).emit('game:phaseChanged', {
-    phase: 'discussion',
+function phasePayload(room) {
+  const now = Date.now();
+  return {
+    phase: room.phase,
     round: room.round,
     players: safePlayerList(room),
-  });
+    timerSeconds: room.phaseEndsAt ? Math.max(0, (room.phaseEndsAt - now) / 1000) : null,
+    serverTimestamp: now,
+    voteBreakdown: room.voteBreakdown || [],
+  };
+}
+
+function getRole(room, player) {
+  if (!player.inGame || room.phase === 'lobby') return null;
+  return {
+    isImposter: player.isImposter,
+    word: player.isImposter ? null : room.currentWord,
+    meaning: !player.isImposter && room.settings.meaningMode ? room.currentMeaning : null,
+    hint: player.isImposter && room.settings.hintMode ? room.currentHint : null,
+    fellowImposters: player.isImposter ? room.players
+      .filter(p => p.inGame && p.isImposter && p.id !== player.id)
+      .map(p => ({ name: p.name, color: p.color })) : [],
+  };
 }
 
 function emitRoles(room, io) {
-  const imposters = room.players.filter(p => p.isImposter);
-
   room.players.forEach(player => {
-    const socket = io.sockets.sockets.get(player.id);
-    if (!socket) return;
-
-    if (player.isImposter) {
-      const fellowImposters = imposters
-        .filter(imp => imp.id !== player.id)
-        .map(imp => ({ name: imp.name, color: imp.color }));
-
-      socket.emit('game:roleAssigned', {
-        isImposter: true,
-        word: null,
-        meaning: null,
-        hint: room.settings.hintMode ? room.currentHint : null,
-        fellowImposters,
-      });
-    } else {
-      socket.emit('game:roleAssigned', {
-        isImposter: false,
-        word: room.currentWord,
-        meaning: room.settings.meaningMode ? room.currentMeaning : null,
-        hint: null,
-        fellowImposters: [],
-      });
-    }
+    if (!player.disconnected) io.to(player.socketId).emit('game:roleAssigned', getRole(room, player));
   });
 }
 
-function nextRound(room, io) {
+function resetVotes(room) {
+  room.voteBreakdown = [];
   room.players.forEach(p => {
     p.vote = null;
     p.hasVoted = false;
     p.voteCount = 0;
   });
+}
 
-  room.round += 1;
-
-  // Direct transition to Discussion phase
-  room.phase = 'discussion';
-
-  emitRoles(room, io);
-
-  io.to(room.code).emit('game:phaseChanged', {
-    phase: 'discussion',
-    round: room.round,
-    players: safePlayerList(room),
+function startGame(room, io) {
+  if (room.phase !== 'lobby') throw new Error('A game is already in progress');
+  const participants = room.players.filter(p => !p.disconnected);
+  if (participants.length < 3) {
+    throw new Error(`Need at least 3 connected players to start game (${participants.length} online)`);
+  }
+  const count = room.settings.imposterCount;
+  const maxAllowed = getMaxImposters(participants.length);
+  if (!Number.isInteger(count) || count < 1 || count > maxAllowed) {
+    throw new Error(`Choose between 1 and ${maxAllowed} imposter(s) for ${participants.length} connected players`);
+  }
+  const categories = room.settings.selectedCategories;
+  const categoryParam = Array.isArray(categories) ? categories : room.settings.wordCategory;
+  const selectedEntry = getRandomWord(categoryParam, room.customWords, room);
+  clearGameTimers(room);
+  resetVotes(room);
+  room.currentWord = selectedEntry.word;
+  room.currentMeaning = selectedEntry.meaning;
+  room.currentHint = selectedEntry.hint;
+  room.voteResult = null;
+  room.players.forEach(p => {
+    p.inGame = !p.disconnected;
+    p.isAlive = p.inGame;
+    p.isImposter = false;
   });
+  // Shuffle actual participants, so an offline slot can never receive an imposter role.
+  const shuffled = [...participants];
+  for (let i = shuffled.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+  }
+  shuffled.slice(0, count).forEach(p => { p.isImposter = true; });
+  room.round = 1;
+  room.phase = 'discussion';
+  room.lastActive = Date.now();
+  emitRoles(room, io);
+  io.to(room.code).emit('game:phaseChanged', phasePayload(room));
+}
+
+function nextRound(room, io) {
+  if (room.phase !== 'vote-result') return;
+  clearGameTimers(room);
+  resetVotes(room);
+  room.voteResult = null;
+  room.round += 1;
+  room.phase = 'discussion';
+  emitRoles(room, io);
+  io.to(room.code).emit('game:phaseChanged', phasePayload(room));
+}
+
+function callVote(room, io) {
+  if (room.phase !== 'discussion') throw new Error('Voting can only begin during discussion');
+  clearGameTimers(room);
+  resetVotes(room);
+  room.phase = 'voting';
+  const seconds = room.settings.votingTimerSeconds;
+  if (seconds > 0) {
+    room.phaseEndsAt = Date.now() + seconds * 1000;
+    room.votingTimerRef = setTimeout(() => tallyVotes(room.code, io), seconds * 1000);
+  }
+  io.to(room.code).emit('game:phaseChanged', phasePayload(room));
 }
 
 function submitVote(room, voterSocketId, votedForId, io) {
-  const voter = room.players.find(p => p.id === voterSocketId);
-  if (!voter || !voter.isAlive || voter.hasVoted) return;
-
-  const target = room.players.find(p => p.id === votedForId && p.isAlive);
-  if (!target || target.id === voterSocketId) return;
-
+  if (room.phase !== 'voting') throw new Error('Voting is closed');
+  const voter = room.players.find(p => p.socketId === voterSocketId && !p.disconnected);
+  if (!voter?.isAlive) throw new Error('Only living players can vote');
+  if (voter.hasVoted) throw new Error('You have already voted');
+  const target = room.players.find(p => p.id === votedForId && p.isAlive && !p.disconnected);
+  if (!target || target.id === voter.id) throw new Error('Choose another connected, living player');
   voter.hasVoted = true;
-  voter.vote = votedForId;
+  voter.vote = target.id;
   target.voteCount += 1;
-
+  io.to(voter.socketId).emit('game:voteAccepted', { votedForId: target.id });
   io.to(room.code).emit('game:voteUpdate', { players: safePlayerList(room) });
+  maybeCompleteVoting(room, io);
+}
 
-  const alivePlayers = room.players.filter(p => p.isAlive);
-  const votedCount = alivePlayers.filter(p => p.hasVoted).length;
-
-  if (votedCount >= alivePlayers.length) {
-    tallyVotes(room.code, io);
-  }
+function maybeCompleteVoting(room, io) {
+  if (room.phase !== 'voting') return;
+  // Keep a disconnected player's seat during the grace period, but do not wait for their vote.
+  const voters = room.players.filter(p => p.isAlive && !p.disconnected);
+  if (voters.length && voters.every(p => p.hasVoted)) tallyVotes(room.code, io);
 }
 
 function tallyVotes(roomCode, io) {
   const room = rooms.get(roomCode);
-  if (!room) return;
-
-  if (room.votingTimerRef) {
-    clearTimeout(room.votingTimerRef);
-    room.votingTimerRef = null;
-  }
-
-  // Build vote breakdown detailing voters for each player
-  const voteBreakdown = room.players.map(target => {
-    const voters = room.players
-      .filter(voter => voter.vote === target.id)
-      .map(voter => ({ id: voter.id, name: voter.name, color: voter.color }));
-    return { targetId: target.id, voters };
-  });
-
+  if (!room || room.phase !== 'voting') return;
+  clearGameTimers(room);
+  room.voteBreakdown = room.players.map(target => ({
+    targetId: target.id,
+    voters: room.players.filter(p => p.vote === target.id)
+      .map(p => ({ id: p.id, name: p.name, color: p.color })),
+  }));
   room.phase = 'proceeding';
-
-  // Broadcast 3-second PROCEEDING phase with voter breakdown
-  io.to(roomCode).emit('game:phaseChanged', {
-    phase: 'proceeding',
-    timerSeconds: 3,
-    serverTimestamp: Date.now(),
-    players: safePlayerList(room),
-    voteBreakdown,
-  });
-
-  // After 3 seconds, finalize ejection & vote result
-  setTimeout(() => {
-    finalizeVoteResult(roomCode, io);
+  room.phaseEndsAt = Date.now() + 3000;
+  io.to(roomCode).emit('game:phaseChanged', phasePayload(room));
+  room.proceedingTimerRef = setTimeout(() => {
+    if (rooms.get(roomCode) === room) finalizeVoteResult(room, io);
   }, 3000);
 }
 
-function finalizeVoteResult(roomCode, io) {
-  const room = rooms.get(roomCode);
-  if (!room || room.phase !== 'proceeding') return;
+function revealedPlayers(room) {
+  return safePlayerList(room).map(p => ({
+    ...p,
+    isImposter: room.players.find(player => player.id === p.id).isImposter,
+  }));
+}
 
-  const alivePlayers = room.players.filter(p => p.isAlive);
-  const maxVotes = Math.max(...alivePlayers.map(p => p.voteCount));
-  
-  let topPlayers = [];
-  if (maxVotes > 0) {
-    topPlayers = alivePlayers.filter(p => p.voteCount === maxVotes);
-  }
-
-  let eliminated = null;
-  const isTie = topPlayers.length !== 1;
-
-  if (!isTie) {
-    eliminated = topPlayers[0];
-    eliminated.isAlive = false;
-  }
-
-  const winCondition = checkWinCondition(room);
-  room.phase = winCondition ? 'game-over' : 'vote-result';
-
-  const payload = {
-    eliminated: eliminated
-      ? {
-          id: eliminated.id,
-          name: eliminated.name,
-          color: eliminated.color,
-          wasImposter: eliminated.isImposter,
-        }
-      : null,
-    tie: isTie,
-    players: safePlayerList(room),
-    winCondition,
+function finishGame(room, io, winCondition, extra = {}) {
+  clearGameTimers(room);
+  room.phase = 'game-over';
+  room.voteResult = {
+    eliminated: null, tie: false, players: safePlayerList(room), winCondition,
+    revealedPlayers: revealedPlayers(room), word: room.currentWord, ...extra,
   };
+  io.to(room.code).emit('game:voteResult', room.voteResult);
+}
 
-  if (winCondition) {
-    payload.revealedPlayers = room.players.map(p => ({
-      id: p.id,
-      name: p.name,
-      color: p.color,
-      isImposter: p.isImposter,
-      isAlive: p.isAlive,
-    }));
-    payload.word = room.currentWord;
-  }
-
-  io.to(roomCode).emit('game:voteResult', payload);
-
-  // Automatically advance to next round after 3 seconds if game is not over
-  if (!winCondition) {
-    setTimeout(() => {
-      if (room.phase === 'vote-result') {
-        nextRound(room, io);
-      }
-    }, 3000);
-  }
+function finalizeVoteResult(room, io) {
+  if (room.phase !== 'proceeding') return;
+  clearGameTimers(room);
+  const alive = room.players.filter(p => p.isAlive);
+  const maxVotes = Math.max(0, ...alive.map(p => p.voteCount));
+  const top = maxVotes > 0 ? alive.filter(p => p.voteCount === maxVotes) : [];
+  const eliminated = top.length === 1 ? top[0] : null;
+  if (eliminated) eliminated.isAlive = false;
+  const extra = {
+    eliminated: eliminated ? {
+      id: eliminated.id, name: eliminated.name, color: eliminated.color,
+      wasImposter: eliminated.isImposter,
+    } : null,
+    tie: !eliminated,
+  };
+  const win = checkWinCondition(room);
+  if (win) return finishGame(room, io, win, extra);
+  room.phase = 'vote-result';
+  room.phaseEndsAt = Date.now() + 3000;
+  room.voteResult = { ...extra, players: safePlayerList(room), winCondition: null, timerSeconds: 3 };
+  io.to(room.code).emit('game:voteResult', room.voteResult);
+  room.nextRoundTimerRef = setTimeout(() => {
+    if (rooms.get(room.code) === room) nextRound(room, io);
+  }, 3000);
 }
 
 function checkWinCondition(room) {
-  const aliveImposters = room.players.filter(p => p.isAlive && p.isImposter).length;
-  const aliveCrewmates = room.players.filter(p => p.isAlive && !p.isImposter).length;
-
-  if (aliveImposters === 0) return 'crewmates';
-  if (aliveImposters >= aliveCrewmates) return 'imposters';
+  const imposters = room.players.filter(p => p.isAlive && p.isImposter).length;
+  const crew = room.players.filter(p => p.isAlive && !p.isImposter).length;
+  if (imposters === 0) return 'crewmates';
+  if (imposters >= crew) return 'imposters';
   return null;
 }
 
 function submitWordGuess(room, socketId, guess, io) {
-  if (!room || (room.phase !== 'discussion' && room.phase !== 'voting')) {
-    throw new Error('Can only guess word during active discussion or voting phase');
+  if (!['discussion', 'voting'].includes(room.phase)) {
+    throw new Error('Can only guess word during discussion or voting');
   }
-
-  const player = room.players.find(p => p.id === socketId);
-  if (!player || !player.isImposter) {
-    throw new Error('Only Imposters can guess the secret word');
-  }
-
-  if (!player.isAlive) {
-    throw new Error('Dead imposters cannot guess the word');
-  }
-
-  const cleanGuess = (guess || '').trim().toLowerCase();
-  const targetWord = (room.currentWord || '').trim().toLowerCase();
-
-  const isCorrect = cleanGuess === targetWord;
-
-  if (isCorrect) {
-    room.phase = 'game-over';
-    if (room.votingTimerRef) {
-      clearTimeout(room.votingTimerRef);
-      room.votingTimerRef = null;
-    }
-
-    const payload = {
-      eliminated: null,
-      tie: false,
-      players: safePlayerList(room),
-      winCondition: 'imposters',
-      guessedBy: {
-        id: player.id,
-        name: player.name,
-        color: player.color,
-        word: room.currentWord,
-      },
-      revealedPlayers: room.players.map(p => ({
-        id: p.id,
-        name: p.name,
-        color: p.color,
-        isImposter: p.isImposter,
-        isAlive: p.isAlive,
-      })),
-      word: room.currentWord,
-    };
-
-    io.to(room.code).emit('game:voteResult', payload);
+  const player = room.players.find(p => p.socketId === socketId && !p.disconnected);
+  if (!player?.isImposter || !player.isAlive) throw new Error('Only living imposters can guess the word');
+  if (typeof guess !== 'string' || !guess.trim() || guess.length > 40) throw new Error('Enter a word of up to 40 characters');
+  if (guess.trim().toLowerCase() === room.currentWord.trim().toLowerCase()) {
+    finishGame(room, io, 'imposters', {
+      guessedBy: { id: player.id, name: player.name, color: player.color, word: room.currentWord },
+    });
   } else {
-    const socket = io.sockets.sockets.get(socketId);
-    if (socket) {
-      socket.emit('game:guessResult', {
-        success: false,
-        message: `"${guess}" is NOT the secret word! Check spelling OR Guess another word.`,
-      });
-    }
+    io.to(player.socketId).emit('game:guessResult', {
+      success: false, message: `"${guess.trim()}" is not the secret word. Try again.`,
+    });
   }
 }
 
+function playAgain(room, io) {
+  clearGameTimers(room);
+  resetVotes(room);
+  room.phase = 'lobby';
+  room.round = 0;
+  room.voteResult = null;
+  room.currentWord = room.currentMeaning = room.currentHint = null;
+  room.players.forEach(p => {
+    p.isAlive = true;
+    p.isImposter = false;
+    p.inGame = false;
+  });
+  io.to(room.code).emit('game:phaseChanged', phasePayload(room));
+}
+
 module.exports = {
-  startGame,
-  nextRound,
-  submitVote,
-  tallyVotes,
-  checkWinCondition,
-  submitWordGuess,
+  startGame, nextRound, callVote, submitVote, tallyVotes, checkWinCondition, submitWordGuess,
+  clearGameTimers, phasePayload, getRole, finishGame, maybeCompleteVoting, playAgain,
 };
