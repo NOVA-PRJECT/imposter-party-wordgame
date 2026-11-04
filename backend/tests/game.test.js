@@ -30,6 +30,21 @@ test('five connected players can start; roles stay private', () => {
   assert.equal(events.find(e => e.target === imposter.socketId).payload.word, null);
 });
 
+for (const hintMode of [false, true]) {
+  for (const meaningMode of [false, true]) {
+    test(`private role cards respect hintMode=${hintMode} and meaningMode=${meaningMode}`, () => {
+      const { room, io, events } = fixture();
+      Object.assign(room.settings, { hintMode, meaningMode });
+      game.startGame(room, io);
+      for (const player of room.players) {
+        const role = events.find(e => e.target === player.socketId && e.event === 'game:roleAssigned').payload;
+        assert.equal(role.hint, player.isImposter && hintMode ? room.currentHint : null);
+        assert.equal(role.meaning, !player.isImposter && meaningMode ? room.currentMeaning : null);
+      }
+    });
+  }
+}
+
 test('offline slots never get a role; online players get the full imposter count', () => {
   const { room, io } = fixture(7);
   room.players[0].disconnected = true;

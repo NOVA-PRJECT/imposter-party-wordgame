@@ -226,6 +226,39 @@ export default function LobbyScreen({ gameState }: { gameState: GameView }) {
               </span>
               {isHost && <ChevronRight size={18} />}
             </button>
+            {[
+              {
+                key: 'hintMode' as const,
+                title: 'Hint mode',
+                text: 'Give imposters a one-word hint.',
+                icon: Lightbulb,
+              },
+              {
+                key: 'meaningMode' as const,
+                title: 'Meaning mode',
+                text: 'Show crewmates the definition of the secret word.',
+                icon: BookOpen,
+              },
+            ].map((option) => (
+              <label className="toggle-row" key={option.key}>
+                <option.icon size={18} />
+                <span>
+                  <strong>{option.title}</strong>
+                  <small>{option.text}</small>
+                </span>
+                <input
+                  className="toggle"
+                  type="checkbox"
+                  checked={settings[option.key]}
+                  disabled={!isHost}
+                  onChange={(e) =>
+                    actions.updateSettings({
+                      [option.key]: e.target.checked,
+                    })
+                  }
+                />
+              </label>
+            ))}
             <details className="advanced-settings">
               <summary>
                 Make it your own <ChevronDown size={16} />
@@ -250,39 +283,6 @@ export default function LobbyScreen({ gameState }: { gameState: GameView }) {
                     <strong>{settings.maxPlayers}</strong>
                   )}
                 </div>
-                {[
-                  {
-                    key: 'hintMode' as const,
-                    title: 'Help the imposters',
-                    text: 'Give them a one-word hint.',
-                    icon: Lightbulb,
-                  },
-                  {
-                    key: 'meaningMode' as const,
-                    title: 'Explain the word',
-                    text: 'Show crewmates its meaning.',
-                    icon: BookOpen,
-                  },
-                ].map((option) => (
-                  <label className="toggle-row" key={option.key}>
-                    <option.icon size={18} />
-                    <span>
-                      <strong>{option.title}</strong>
-                      <small>{option.text}</small>
-                    </span>
-                    <input
-                      className="toggle"
-                      type="checkbox"
-                      checked={settings[option.key]}
-                      disabled={!isHost}
-                      onChange={(e) =>
-                        actions.updateSettings({
-                          [option.key]: e.target.checked,
-                        })
-                      }
-                    />
-                  </label>
-                ))}
                 <button
                   type="button"
                   className="pack-picker"

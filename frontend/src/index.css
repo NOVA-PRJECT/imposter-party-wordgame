@@ -1344,6 +1344,51 @@ button.player-row:hover {
   flex-direction: column;
   --mask-eyes: #d9e9a0;
 }
+.role-cover {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  background: var(--lime);
+  color: #282a22;
+  --mask-eyes: var(--lime);
+  border-radius: inherit;
+  border-bottom: 1px solid #282a2270;
+  touch-action: none;
+  -webkit-touch-callout: none;
+  user-select: none;
+  cursor: grab;
+  transition: transform 220ms ease-out;
+}
+.role-cover:active {
+  cursor: grabbing;
+}
+.role-cover:focus-visible {
+  outline-offset: -5px;
+}
+.role-cover > strong {
+  font-size: clamp(28px, 4vw, 37px);
+  font-weight: 800;
+}
+.role-cover-prompt {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border-radius: 999px;
+  color: #f5f2e9;
+  background: #282a22;
+}
+@media (prefers-reduced-motion: reduce) {
+  .role-cover {
+    transition: none;
+  }
+}
 .role-card-top {
   padding: 21px 24px;
   display: flex;

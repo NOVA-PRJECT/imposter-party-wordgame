@@ -132,13 +132,48 @@ test('invite links open the join flow with a valid code and submit the actual al
 test('private role content is absent until revealed and hides on returning to the background', () => {
   render(<RoleCard role={game().myRole} />);
   expect(screen.queryByText('Volcano')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: /Reveal my role/ }));
+  fireEvent.keyDown(screen.getByRole('button', { name: /Swipe up to reveal/ }), { key: 'ArrowUp' });
   expect(screen.getByText('Volcano')).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: /Hide my role/ }));
+  fireEvent.keyUp(screen.getByRole('button', { name: /Swipe up to reveal/ }), { key: 'ArrowUp' });
   expect(screen.queryByText('Volcano')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: /Reveal my role/ }));
+  fireEvent.keyDown(screen.getByRole('button', { name: /Swipe up to reveal/ }), { key: 'ArrowUp' });
   vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
   act(() => document.dispatchEvent(new Event('visibilitychange')));
+  expect(screen.queryByText('Volcano')).toBeNull();
+});
+
+test('the cover follows the held finger in both directions and closes on every release', () => {
+  render(<RoleCard role={game().myRole} />);
+  const cover = screen.getByRole('button', { name: /Swipe up to reveal/ });
+  // jsdom lacks pointer capture and PointerEvent coordinates.
+  cover.setPointerCapture = vi.fn();
+  const pointer = (type: string, y: number, x = 20) =>
+    fireEvent(cover, Object.assign(new MouseEvent(type, {
+      bubbles: true, clientX: x, clientY: y,
+    }), { pointerId: 1 }));
+  pointer('pointerdown', 200);
+  pointer('pointerup', 200);
+  fireEvent.click(cover, { detail: 1 });
+  expect(screen.queryByText('Volcano')).toBeNull();
+  pointer('pointerdown', 200);
+  pointer('pointermove', 180);
+  expect(cover.style.transform).toContain('-20px');
+  pointer('pointerup', 180);
+  expect(screen.queryByText('Volcano')).toBeNull();
+  pointer('pointerdown', 200);
+  pointer('pointermove', 100);
+  pointer('pointercancel', 100);
+  expect(screen.queryByText('Volcano')).toBeNull();
+  pointer('pointerdown', 200);
+  pointer('pointerup', 110, 170);
+  expect(screen.queryByText('Volcano')).toBeNull();
+  pointer('pointerdown', 200);
+  pointer('pointermove', 0);
+  expect(screen.getByText('Volcano')).toBeTruthy();
+  expect(cover.style.transform).toContain('-200px');
+  pointer('pointermove', 100);
+  expect(cover.style.transform).toContain('-100px');
+  pointer('pointerup', 100);
   expect(screen.queryByText('Volcano')).toBeNull();
 });
 
@@ -246,6 +281,27 @@ test('players cannot edit host settings, and an invalid imposter count can be co
   });
 });
 
+test.each([
+  ['Hint mode', 'hintMode'],
+  ['Meaning mode', 'meaningMode'],
+] as const)('%s is visible in the lobby and only the host can toggle it', (name, key) => {
+  const state = game();
+  const { rerender } = render(<LobbyScreen gameState={state} />);
+  const control = screen.getByRole('checkbox', { name: new RegExp(name) }) as HTMLInputElement;
+  expect(control.closest('details')).toBeNull();
+  expect(control.checked).toBe(false);
+  fireEvent.click(control);
+  expect(state.actions.updateSettings).toHaveBeenLastCalledWith({ [key]: true });
+
+  const enabled = { ...state, settings: { ...state.settings, [key]: true } };
+  rerender(<LobbyScreen gameState={enabled} />);
+  fireEvent.click(control);
+  expect(state.actions.updateSettings).toHaveBeenLastCalledWith({ [key]: false });
+  rerender(<LobbyScreen gameState={{ ...enabled, isHost: false }} />);
+  expect(control.checked).toBe(true);
+  expect(control.disabled).toBe(true);
+});
+
 test('custom word drafts survive server errors and clear only after the saved pack arrives', () => {
   const state = game();
   const { rerender } = render(
@@ -311,7 +367,7 @@ test('hidden imposter cards and voting controls do not disclose the role', () =>
   expect(
     screen.queryByRole('button', { name: /Guess the secret word/ }),
   ).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: /Reveal my role/ }));
+  fireEvent.keyDown(screen.getByRole('button', { name: /Swipe up to reveal/ }), { key: 'ArrowUp' });
   expect(
     screen.getByRole('button', { name: /Guess the secret word/ }),
   ).toBeTruthy();
@@ -321,7 +377,7 @@ test('hidden imposter cards and voting controls do not disclose the role', () =>
     screen.queryByRole('button', { name: /Guess the secret word/ }),
   ).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'View my private card' }));
-  fireEvent.click(screen.getByRole('button', { name: /Reveal my role/ }));
+  fireEvent.keyDown(screen.getByRole('button', { name: /Swipe up to reveal/ }), { key: 'ArrowUp' });
   fireEvent.click(
     screen.getByRole('button', { name: /Guess the secret word/ }),
   );

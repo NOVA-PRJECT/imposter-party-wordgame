@@ -5,7 +5,7 @@ The interface uses a tabletop visual direction: warm paper, ink typography, oran
 ## Flow changes
 
 - Home separates hosting from joining. Shared `?room=ABC123` links prefill the join form. Submission stays disabled until the server is connected, and shows progress while the room is created.
-- The lobby separates the guest list from host settings. Online and reconnecting counts stay distinct. Word packs have their own picker; capacity, hints, meanings, and custom words are under “Make it your own.” Guests see settings without editing controls.
+- The lobby separates the guest list from host settings. Online and reconnecting counts stay distinct. Hint mode and Meaning mode appear alongside the word pack picker. Room size and custom words are under “Make it your own.” Guests can see the host’s settings.
 - Private roles start concealed and hide when the page moves into the background. Imposter-only guessing controls appear inside a deliberately revealed private card. Voting offers the same “View my private card” control to everyone.
 - Voting uses player cards, separate selection and confirmation, server-accepted vote feedback, live progress, an explicit no-timer state, and a persistent action bar on narrow screens.
 - Reveals, game-over, replay, and spectator views use the same layout and typography. The host retains the controls needed to progress the game while spectating.
