@@ -8,9 +8,26 @@ export type GamePhase =
   | 'game-over';
 
 export type ColorId =
-  | 'red' | 'blue' | 'green' | 'purple' | 'yellow' | 'black'
-  | 'white' | 'orange' | 'pink' | 'brown' | 'cyan' | 'lime'
-  | 'maroon' | 'rose' | 'banana' | 'coral' | 'gray' | 'tan' | 'olive' | 'teal';
+  | 'red'
+  | 'blue'
+  | 'green'
+  | 'purple'
+  | 'yellow'
+  | 'black'
+  | 'white'
+  | 'orange'
+  | 'pink'
+  | 'brown'
+  | 'cyan'
+  | 'lime'
+  | 'maroon'
+  | 'rose'
+  | 'banana'
+  | 'coral'
+  | 'gray'
+  | 'tan'
+  | 'olive'
+  | 'teal';
 
 export interface PlayerColor {
   id: ColorId;
@@ -141,3 +158,28 @@ export interface RoomSnapshot {
   voteBreakdown: VoteTargetBreakdown[];
   timerSeconds: number | null;
 }
+
+export interface GameActions {
+  createRoom: (name: string, maxPlayers?: number) => void;
+  joinRoom: (code: string, name: string) => void;
+  startGame: () => void;
+  callVote: () => void;
+  submitVote: (id: string) => void;
+  nextRound: () => void;
+  playAgain: () => void;
+  updateSettings: (settings: Partial<RoomSettings>) => void;
+  addCustomWord: (word: string, meaning: string, hint: string) => void;
+  editCustomWord: (
+    index: number,
+    word: string,
+    meaning: string,
+    hint: string,
+  ) => void;
+  deleteCustomWord: (index: number) => void;
+  changeColor: (color: string) => void;
+  guessWord: (word: string) => void;
+  leaveRoom: () => void;
+  clearError: () => void;
+  clearGuessResult: () => void;
+}
+export type GameView = GameState & { actions: GameActions };

@@ -1,58 +1,54 @@
 import React from 'react';
+import { Check, X } from 'lucide-react';
 import { PLAYER_COLORS } from '@/lib/colors';
 import { ColorId } from '@/types/game';
-
-interface ColorPickerProps {
-  currentColor: ColorId;
-  occupiedColors: ColorId[];
-  onSelect: (colorId: ColorId) => void;
-  onClose: () => void;
-}
-
+import Dialog from './Dialog';
 export default function ColorPicker({
   currentColor,
   occupiedColors,
   onSelect,
   onClose,
-}: ColorPickerProps) {
+}: {
+  currentColor: ColorId;
+  occupiedColors: ColorId[];
+  onSelect: (color: ColorId) => void;
+  onClose: () => void;
+}) {
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="bg-surface border border-border rounded-card p-6 w-full max-w-sm flex flex-col items-center">
-        <h3 className="text-xl font-bold mb-4 text-primary">Choose Your Color</h3>
-        
-        <div className="grid grid-cols-6 gap-3 mb-6 w-full place-items-center">
-          {PLAYER_COLORS.map(c => {
-            const isSelected = c.id === currentColor;
-            const isOccupied = occupiedColors.includes(c.id) && !isSelected;
-
-            return (
-              <button
-                key={c.id}
-                type="button"
-                disabled={isOccupied}
-                onClick={() => {
-                  onSelect(c.id);
-                  onClose();
-                }}
-                className={`w-10 h-10 rounded-full transition-transform min-touch flex items-center justify-center ${
-                  isSelected ? 'ring-4 ring-white scale-110' : ''
-                } ${isOccupied ? 'opacity-30 cursor-not-allowed' : 'hover:scale-105 active:scale-95'}`}
-                style={{ backgroundColor: c.hex }}
-                title={isOccupied ? `${c.label} (Taken)` : c.label}
-              >
-                {isSelected && <span className="text-white text-xs font-bold">✓</span>}
-              </button>
-            );
-          })}
-        </div>
-
-        <button
-          onClick={onClose}
-          className="w-full py-2.5 rounded-card bg-surface2 text-muted hover:text-primary transition-colors text-sm font-semibold"
-        >
-          Close
-        </button>
+    <Dialog
+      title="Pick your color."
+      description="One color, one player. Make yourself easy to spot."
+      onClose={onClose}
+    >
+      <div className="color-grid">
+        {PLAYER_COLORS.map((color) => {
+          const selected = currentColor === color.id;
+          const taken = occupiedColors.includes(color.id) && !selected;
+          return (
+            <button
+              type="button"
+              key={color.id}
+              disabled={taken}
+              aria-label={`${color.label}${taken ? ', taken' : ''}`}
+              aria-pressed={selected}
+              className={`color-option ${selected ? 'is-selected' : ''}`}
+              onClick={() => {
+                onSelect(color.id);
+                onClose();
+              }}
+            >
+              <span style={{ background: color.hex }}>
+                {selected ? (
+                  <Check size={18} />
+                ) : taken ? (
+                  <X size={16} />
+                ) : null}
+              </span>
+              <small>{color.label}</small>
+            </button>
+          );
+        })}
       </div>
-    </div>
+    </Dialog>
   );
 }

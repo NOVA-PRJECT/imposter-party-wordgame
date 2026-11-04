@@ -1,43 +1,71 @@
-import React, { useState } from 'react';
-
-interface RoomCodeProps {
-  code: string;
-}
-
-export default function RoomCode({ code }: RoomCodeProps) {
-  const [copied, setCopied] = useState(false);
-  const [copyFailed, setCopyFailed] = useState(false);
-
-  const handleCopy = async () => {
-    if (!code) return;
+import React, { useEffect, useRef, useState } from 'react';
+import { Check, Copy, Share2 } from 'lucide-react';
+import Button from './Button';
+export default function RoomCode({ code }: { code: string }) {
+  const [message, setMessage] = useState('');
+  const timer = useRef<ReturnType<typeof setTimeout>>();
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const feedback = (text: string) => {
+    clearTimeout(timer.current);
+    setMessage(text);
+    timer.current = setTimeout(() => setMessage(''), 3500);
+  };
+  const inviteUrl = () => {
+    const url = new URL(window.location.href);
+    url.search = '';
+    url.hash = '';
+    url.searchParams.set('room', code);
+    return url.toString();
+  };
+  const copy = async () => {
     try {
       await navigator.clipboard.writeText(code);
-      setCopied(true);
-      setCopyFailed(false);
-      setTimeout(() => setCopied(false), 2000);
+      feedback('Room code copied.');
     } catch {
-      setCopied(false);
-      setCopyFailed(true);
+      feedback('Copy unavailable. Share the code shown here.');
     }
   };
-
+  const share = async () => {
+    try {
+      if (navigator.share)
+        await navigator.share({
+          title: 'You’re invited to Imposter',
+          text: `Join my room: ${code}`,
+          url: inviteUrl(),
+        });
+      else {
+        await navigator.clipboard.writeText(inviteUrl());
+        feedback('Invite link copied.');
+      }
+    } catch (error) {
+      if ((error as Error).name !== 'AbortError')
+        feedback('Share the room code with your friends.');
+    }
+  };
   return (
-    <div
-      onClick={handleCopy}
-      className="flex flex-col items-center justify-center p-4 bg-surface2 border border-border rounded-card cursor-pointer hover:border-accent/40 transition-colors select-none group"
-    >
-      <span className="text-xs uppercase tracking-widest text-muted font-mono mb-1">Room Code</span>
-      <div className="flex items-center gap-2">
-        <span className="font-mono text-3xl font-bold tracking-widest text-accent accent-glow">
-          {code || '------'}
-        </span>
-        <span className="text-muted text-sm opacity-60 group-hover:opacity-100 transition-opacity">
-          📋
-        </span>
+    <section className="room-invite">
+      <div>
+        <span className="eyebrow">YOUR ROOM CODE</span>
+        <button
+          type="button"
+          className="room-code"
+          onClick={copy}
+          aria-label={`Copy room code ${code}`}
+        >
+          {code}
+          <Copy size={18} />
+        </button>
       </div>
-      <span className="text-[11px] text-accent mt-1 h-3 font-medium">
-        {copied ? 'Copied to clipboard!' : copyFailed ? 'Copy unavailable. Share the code shown above.' : 'Tap to copy'}
+      <Button variant="secondary" onClick={share}>
+        <Share2 size={16} /> Invite friends
+      </Button>
+      <span className="invite-feedback" role="status">
+        {message && (
+          <>
+            <Check size={12} /> {message}
+          </>
+        )}
       </span>
-    </div>
+    </section>
   );
 }

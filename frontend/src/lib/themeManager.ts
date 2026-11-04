@@ -1,120 +1,97 @@
 export interface ThemeOption {
   id: string;
   name: string;
-  emoji: string;
-  description: string;
-  previewColors: {
-    bg: string;
-    surface: string;
-    accent: string;
-    text: string;
-  };
+  previewColors: { bg: string; surface: string; accent: string; text: string };
 }
-
 export const THEMES: ThemeOption[] = [
   {
-    id: 'dark',
-    name: 'Cyber Neon',
-    emoji: '🌌',
-    description: 'Electric Orange + Obsidian Dark (Default Dark)',
+    id: 'light',
+    name: 'Sunday paper',
     previewColors: {
-      bg: '#0A0A0A',
-      surface: '#141414',
-      accent: '#FF4D1C',
-      text: '#F0F0F0',
+      bg: '#f5f2e9',
+      surface: '#fffdf7',
+      accent: '#ce4427',
+      text: '#282a22',
+    },
+  },
+  {
+    id: 'dark',
+    name: 'After hours',
+    previewColors: {
+      bg: '#191c19',
+      surface: '#242824',
+      accent: '#ff9678',
+      text: '#f5f2e9',
     },
   },
   {
     id: 'matcha',
-    name: 'Matcha Nature',
-    emoji: '🍵',
-    description: 'Fresh Mint + Deep Forest Moss (Matcha)',
+    name: 'Matcha club',
     previewColors: {
-      bg: '#111F17',
-      surface: '#1C2E23',
-      accent: '#55EFC4',
-      text: '#E8F5E9',
-    },
-  },
-  {
-    id: 'light',
-    name: 'Daylight Arcade',
-    emoji: '☀️',
-    description: 'Arcade Crimson + Crisp Light Gray (Light)',
-    previewColors: {
-      bg: '#F4F5F7',
-      surface: '#FFFFFF',
-      accent: '#D90429',
-      text: '#111827',
+      bg: '#eaf0df',
+      surface: '#f5f8eb',
+      accent: '#375b3d',
+      text: '#273729',
     },
   },
   {
     id: 'space-red',
-    name: 'Space Red',
-    emoji: '🛸',
-    description: 'Emergency Red + Dark Space (Among Us)',
+    name: 'Red herring',
     previewColors: {
-      bg: '#120306',
-      surface: '#24060C',
-      accent: '#FF1E43',
-      text: '#FFF0F2',
+      bg: '#291c21',
+      surface: '#38262d',
+      accent: '#ffa8a0',
+      text: '#fff1e8',
     },
   },
   {
     id: 'vaporwave',
-    name: 'Vaporwave',
-    emoji: '💜',
-    description: 'Hot Neon Pink + Cyber Violet',
+    name: 'Lilac hour',
     previewColors: {
-      bg: '#0F051D',
-      surface: '#1D0B38',
-      accent: '#FF007F',
-      text: '#FBF0FF',
+      bg: '#eeebf7',
+      surface: '#faf7ff',
+      accent: '#6950b3',
+      text: '#352d49',
     },
   },
   {
     id: 'emerald',
-    name: 'Emerald Forest',
-    emoji: '🌲',
-    description: 'Cyber Mint + Dark Emerald Void',
+    name: 'Forest table',
     previewColors: {
-      bg: '#02140B',
-      surface: '#062615',
-      accent: '#00FF66',
-      text: '#E8FFF2',
+      bg: '#142d25',
+      surface: '#203c31',
+      accent: '#d3e7a2',
+      text: '#f1f5e8',
     },
   },
   {
     id: 'ocean',
-    name: 'Deep Ocean',
-    emoji: '🌊',
-    description: 'Electric Cyan + Midnight Navy',
+    name: 'Blue note',
     previewColors: {
-      bg: '#020B18',
-      surface: '#061833',
-      accent: '#00F0FF',
-      text: '#E6FAFF',
+      bg: '#e6eef4',
+      surface: '#f6faff',
+      accent: '#245987',
+      text: '#233746',
     },
   },
 ];
-
 const LOCAL_STORAGE_KEY = 'selectedTheme';
-
 export function getSavedTheme(): string {
-  if (typeof window === 'undefined') return 'dark';
   try {
     const saved = localStorage.getItem(LOCAL_STORAGE_KEY);
-    if (THEMES.some(theme => theme.id === saved)) return saved!;
-  } catch { /* Fall back to the browser preference when storage is blocked. */ }
-
-  const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-  return prefersDark ? 'dark' : 'light';
+    if (THEMES.some((theme) => theme.id === saved)) return saved!;
+  } catch {
+    /* Use paper when storage is blocked. */
+  }
+  return 'light';
 }
-
-export function applyTheme(themeId: string) {
+export function applyTheme(id: string) {
   if (typeof window === 'undefined') return;
-
-  const theme = THEMES.find(t => t.id === themeId) || THEMES[0];
+  const theme = THEMES.find((theme) => theme.id === id) ?? THEMES[0];
   document.documentElement.setAttribute('data-theme', theme.id);
-  try { localStorage.setItem(LOCAL_STORAGE_KEY, theme.id); } catch { /* The theme still applies in this tab. */ }
+  try {
+    localStorage.setItem(LOCAL_STORAGE_KEY, theme.id);
+  } catch {
+    /* The style still applies for this visit. */
+  }
 }

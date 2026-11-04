@@ -1,163 +1,231 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
+import {
+  AlertCircle,
+  ArrowRight,
+  Check,
+  HelpCircle,
+  LogOut,
+  Palette,
+  Volume2,
+  VolumeX,
+  Wifi,
+  WifiOff,
+  X,
+} from 'lucide-react';
 import { useGame } from '@/hooks/useGame';
 import HomeScreen from '@/components/screens/HomeScreen';
 import PhaseGate from '@/components/ui/PhaseGate';
+import Dialog from '@/components/ui/Dialog';
+import Button from '@/components/ui/Button';
+import HowToPlay from '@/components/ui/HowToPlay';
+import { MaskMark } from '@/components/ui/CardArtwork';
 import { toggleMute, getIsMuted } from '@/lib/audioManager';
 import { THEMES, getSavedTheme, applyTheme } from '@/lib/themeManager';
-
 export default function App() {
-  const gameState = useGame();
-  const [muted, setMuted] = useState(false);
-  const [currentThemeId, setCurrentThemeId] = useState('dark');
-  const [showThemeModal, setShowThemeModal] = useState(false);
-
+  const game = useGame();
+  const [muted, setMuted] = useState(getIsMuted);
+  const [theme, setTheme] = useState(getSavedTheme);
+  const [dialog, setDialog] = useState<'help' | 'appearance' | 'leave' | null>(
+    null,
+  );
+  const connected = game.connectionStatus === 'connected';
+  const view = {
+    ...game,
+    actions: { ...game.actions, leaveRoom: () => setDialog('leave') },
+  };
   useEffect(() => {
-    setMuted(getIsMuted());
-    const saved = getSavedTheme();
-    setCurrentThemeId(saved);
-    applyTheme(saved);
-  }, []);
-
-  const handleToggleSound = () => {
-    const nextMuted = toggleMute();
-    setMuted(nextMuted);
-  };
-
-  const handleSelectTheme = (themeId: string) => {
-    setCurrentThemeId(themeId);
-    applyTheme(themeId);
-    setShowThemeModal(false);
-  };
-
+    applyTheme(theme);
+  }, [theme]);
+  useEffect(() => {
+    document.title = game.roomCode
+      ? `${game.phase === 'lobby' ? 'Lobby' : 'Game on'} · ${game.roomCode} | Imposter`
+      : 'Imposter — The word game with trust issues';
+    const heading = document.querySelector<HTMLElement>('#main-content h1');
+    if (heading && game.roomCode) {
+      heading.tabIndex = -1;
+      heading.focus({ preventScroll: true });
+      window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+    }
+  }, [game.phase, game.roomCode]);
   return (
-    <main className="min-h-screen bg-background text-primary relative transition-colors duration-300">
-      {/* Top Floating Control Bar */}
-      <div className="fixed top-3 right-3 z-50 flex items-center gap-2">
-        {/* Theme Switcher Button */}
-        <button
-          type="button"
-          onClick={() => setShowThemeModal(true)}
-          className="w-10 h-10 rounded-full bg-surface2/80 backdrop-blur border border-border text-primary flex items-center justify-center text-lg hover:border-accent active:scale-95 transition-all shadow-lg select-none"
-          title="Change Theme"
-        >
-          🎨
-        </button>
-
-        {/* Sound Mute Toggle Button */}
-        <button
-          type="button"
-          onClick={handleToggleSound}
-          className="w-10 h-10 rounded-full bg-surface2/80 backdrop-blur border border-border text-primary flex items-center justify-center text-lg hover:border-accent active:scale-95 transition-all shadow-lg select-none"
-          title={muted ? 'Unmute Sound Effects' : 'Mute Sound Effects'}
-        >
-          {muted ? '🔇' : '🔊'}
-        </button>
-      </div>
-
-      {!gameState.roomCode ? (
-        <HomeScreen gameState={gameState} />
-      ) : (
-        <PhaseGate gameState={gameState} />
-      )}
-
-      {gameState.roomCode && gameState.error && gameState.phase !== 'lobby' && (
-        <div role="alert" className="fixed bottom-4 left-4 right-4 z-50 p-3 bg-surface border border-danger rounded-card text-danger text-sm flex justify-between gap-3">
-          <span>{gameState.error}</span>
-          <button type="button" onClick={gameState.actions.clearError} aria-label="Dismiss error">✕</button>
+    <div className="app-shell">
+      <a className="skip-link" href="#main-content">
+        Skip to game
+      </a>
+      <header className="app-header">
+        <div className="brand">
+          <span className="brand-mark">
+            <MaskMark />
+          </span>
+          <span className="brand-name">
+            imposter<span className="brand-period">.</span>
+            <small>THE WORD PARTY</small>
+          </span>
         </div>
-      )}
-
-      {gameState.connectionStatus !== 'connected' && (
-        <div role="status" aria-live="polite" className="fixed inset-0 z-[60] bg-background/95 flex flex-col items-center justify-center gap-4 p-6 text-center">
-          <p className="font-bold text-lg">{gameState.connectionStatus === 'connecting' ? 'Connecting to the game server...' : 'Reconnecting to the game...'}</p>
-          <p className="text-sm text-muted">Keep this page open. Your player will rejoin automatically.</p>
-          {gameState.error && <p className="text-sm text-danger">{gameState.error}</p>}
-          {gameState.roomCode && <button type="button" onClick={gameState.actions.leaveRoom} className="underline text-sm">Leave Room</button>}
-        </div>
-      )}
-
-      {/* MULTI-THEME SELECTOR MODAL */}
-      {showThemeModal && (
-        <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-surface border border-border rounded-2xl p-6 max-w-md w-[92vw] space-y-4 shadow-2xl relative animate-fadeIn max-h-[85vh] flex flex-col justify-between">
+        <nav className="header-actions" aria-label="Game tools">
+          <button
+            type="button"
+            className="help-button"
+            aria-label="How to play"
+            onClick={() => setDialog('help')}
+          >
+            <HelpCircle size={17} />
+            <span>How to play</span>
+          </button>
+          <span className="nav-divider" />
+          <button
+            type="button"
+            className="icon-button"
+            onClick={() => {
+              setMuted(toggleMute());
+            }}
+            aria-label={muted ? 'Unmute sounds' : 'Mute sounds'}
+            aria-pressed={muted}
+          >
+            <span>{muted ? <VolumeX size={18} /> : <Volume2 size={18} />}</span>
+          </button>
+          <button
+            type="button"
+            className="icon-button"
+            onClick={() => setDialog('appearance')}
+            aria-label="Change appearance"
+          >
+            <Palette size={18} />
+          </button>
+          {game.roomCode && (
             <button
-              onClick={() => setShowThemeModal(false)}
-              className="absolute top-4 right-4 text-zinc-400 hover:text-white font-bold text-xl p-1"
+              type="button"
+              className="icon-button leave-icon"
+              onClick={() => setDialog('leave')}
+              aria-label="Leave room"
             >
-              ✕
+              <LogOut size={18} />
             </button>
-
-            <div className="text-center border-b border-border pb-3">
-              <h2 className="text-2xl font-extrabold text-primary">Choose Your Theme</h2>
-              <p className="text-xs text-muted">Personalize your game aesthetic!</p>
+          )}
+        </nav>
+      </header>
+      <main id="main-content" className="app-main">
+        {!connected && (
+          <div className="connection-banner" role="status" aria-live="polite">
+            <WifiOff size={18} />
+            <div>
+              <strong>
+                {game.roomCode
+                  ? 'Finding our way back to the table…'
+                  : 'Connecting to the party…'}
+              </strong>
+              <span>
+                {game.roomCode
+                  ? 'Keep this tab open. We’ll restore your seat automatically.'
+                  : 'You can get your alias ready while we connect.'}
+              </span>
             </div>
-
-            {/* Theme Grid */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 overflow-y-auto pr-1 my-2 max-h-[50vh]">
-              {THEMES.map(theme => {
-                const isSelected = currentThemeId === theme.id;
-
-                return (
-                  <button
-                    key={theme.id}
-                    type="button"
-                    onClick={() => handleSelectTheme(theme.id)}
-                    className={`p-3.5 rounded-card border text-left flex flex-col justify-between transition-all select-none active:scale-95 ${
-                      isSelected
-                        ? 'bg-accent/15 border-accent ring-2 ring-accent/40 shadow-lg'
-                        : 'bg-surface2/70 border-border hover:border-accent/60'
-                    }`}
-                  >
-                    <div>
-                      <div className="flex items-center justify-between mb-1">
-                        <span className="font-bold text-sm text-primary flex items-center gap-1.5">
-                          <span>{theme.emoji}</span>
-                          <span>{theme.name}</span>
-                        </span>
-                        {isSelected && (
-                          <span className="text-accent font-mono text-xs font-bold">✓ Active</span>
-                        )}
-                      </div>
-                      <p className="text-[11px] text-muted line-clamp-2">{theme.description}</p>
-                    </div>
-
-                    {/* Color Swatch Preview */}
-                    <div className="flex items-center gap-1.5 mt-3 pt-2 border-t border-border/40">
-                      <div
-                        className="w-4 h-4 rounded-full border border-black/20 shadow-sm"
-                        style={{ backgroundColor: theme.previewColors.bg }}
-                        title="Background"
-                      />
-                      <div
-                        className="w-4 h-4 rounded-full border border-black/20 shadow-sm"
-                        style={{ backgroundColor: theme.previewColors.surface }}
-                        title="Surface"
-                      />
-                      <div
-                        className="w-4 h-4 rounded-full border border-black/20 shadow-sm"
-                        style={{ backgroundColor: theme.previewColors.accent }}
-                        title="Accent"
-                      />
-                      <div
-                        className="w-4 h-4 rounded-full border border-black/20 shadow-sm"
-                        style={{ backgroundColor: theme.previewColors.text }}
-                        title="Text"
-                      />
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-
+            <span className="connection-spinner" aria-hidden="true" />
+          </div>
+        )}
+        {game.error && (
+          <div role="alert" className="error-banner">
+            <AlertCircle size={18} />
+            <span>{game.error}</span>
             <button
-              onClick={() => setShowThemeModal(false)}
-              className="w-full py-3 bg-surface2 hover:bg-border text-primary font-bold text-sm rounded-card border border-border"
+              type="button"
+              className="icon-button"
+              aria-label="Dismiss error"
+              onClick={game.actions.clearError}
             >
-              Close
+              <X size={16} />
             </button>
           </div>
-        </div>
+        )}
+        <fieldset
+          className="game-stage"
+          disabled={Boolean(game.roomCode && !connected)}
+          aria-busy={Boolean(game.roomCode && !connected)}
+          aria-label="Party game"
+        >
+          {game.roomCode ? (
+            <PhaseGate gameState={view} />
+          ) : (
+            <HomeScreen gameState={view} />
+          )}
+        </fieldset>
+      </main>
+      <footer className="app-footer">
+        <span>GOOD COMPANY. QUESTIONABLE ALIBIS.</span>
+        <span className="footer-credit">
+          A game by{' '}
+          <a
+            href="https://github.com/NOVA-PRJECT/imposter-party"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            NOVA PROJECT
+          </a>
+          <span className="footer-connection">
+            <span className={`status-dot ${!connected ? 'is-offline' : ''}`} />
+            {connected ? 'All connected' : 'Reconnecting'}
+          </span>
+        </span>
+      </footer>
+      {dialog === 'help' && <HowToPlay onClose={() => setDialog(null)} />}
+      {dialog === 'appearance' && (
+        <Dialog
+          title="Set the mood."
+          description="Your screen, your style. This only changes how the game looks on your device."
+          onClose={() => setDialog(null)}
+        >
+          <div className="theme-grid">
+            {THEMES.map((option) => (
+              <button
+                type="button"
+                className={`theme-option ${theme === option.id ? 'is-selected' : ''}`}
+                key={option.id}
+                aria-pressed={theme === option.id}
+                onClick={() => setTheme(option.id)}
+              >
+                <span
+                  className="theme-preview"
+                  style={{ background: option.previewColors.bg }}
+                >
+                  <span style={{ background: option.previewColors.surface }} />
+                  <i style={{ background: option.previewColors.accent }} />
+                </span>
+                <strong>{option.name}</strong>
+                {theme === option.id && <Check size={16} />}
+              </button>
+            ))}
+          </div>
+          <Button fullWidth onClick={() => setDialog(null)}>
+            Looks good <ArrowRight size={17} />
+          </Button>
+        </Dialog>
       )}
-    </main>
+      {dialog === 'leave' && (
+        <Dialog
+          title="Calling it a night?"
+          description={
+            game.phase === 'lobby'
+              ? 'You’ll leave this room. You can join again with the room code.'
+              : 'Leaving gives up your seat in this game. Stay to watch the reveal or join the next game.'
+          }
+          onClose={() => setDialog(null)}
+        >
+          <div className="button-row">
+            <Button variant="secondary" onClick={() => setDialog(null)}>
+              Stay at the table
+            </Button>
+            <Button
+              variant="danger"
+              onClick={() => {
+                game.actions.leaveRoom();
+                setDialog(null);
+              }}
+            >
+              Leave room <LogOut size={16} />
+            </Button>
+          </div>
+        </Dialog>
+      )}
+    </div>
   );
 }

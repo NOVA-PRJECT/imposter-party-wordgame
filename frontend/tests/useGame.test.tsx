@@ -1,5 +1,11 @@
 import React, { StrictMode } from 'react';
-import { renderHook, render, act, cleanup, screen } from '@testing-library/react';
+import {
+  renderHook,
+  render,
+  act,
+  cleanup,
+  screen,
+} from '@testing-library/react';
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
 import { useGame } from '../src/hooks/useGame';
 import LobbyScreen from '../src/components/screens/LobbyScreen';
@@ -8,40 +14,101 @@ import DeadScreen from '../src/components/screens/DeadScreen';
 const { socket } = vi.hoisted(() => {
   const listeners = new Map<string, Set<(...args: any[]) => void>>();
   const socket = {
-    connected: true, id: 'transport-id', listeners,
-    connect: vi.fn(), emit: vi.fn(),
+    connected: true,
+    id: 'transport-id',
+    listeners,
+    connect: vi.fn(),
+    emit: vi.fn(),
     on: (event: string, listener: (...args: any[]) => void) => {
       if (!listeners.has(event)) listeners.set(event, new Set());
       listeners.get(event)!.add(listener);
     },
-    off: (event: string, listener: (...args: any[]) => void) => listeners.get(event)?.delete(listener),
-    receive: (event: string, payload?: any) => listeners.get(event)?.forEach(listener => listener(payload)),
+    off: (event: string, listener: (...args: any[]) => void) =>
+      listeners.get(event)?.delete(listener),
+    receive: (event: string, payload?: any) =>
+      listeners.get(event)?.forEach((listener) => listener(payload)),
   };
   return { socket };
 });
 vi.mock('../src/lib/socket', () => ({ getSocket: () => socket }));
-const session = { code: 'ABCDEF', reconnectToken: 'secret', playerName: 'Host' };
+const session = {
+  code: 'ABCDEF',
+  reconnectToken: 'secret',
+  playerName: 'Host',
+};
 function players() {
   return [
-    { id: 'stable-id', name: 'Host', color: 'red', isHost: true, isAlive: true, disconnected: false, hasVoted: false, voteCount: 0 },
-    { id: 'other', name: 'Other', color: 'blue', isHost: false, isAlive: true, disconnected: false, hasVoted: false, voteCount: 0 },
-    { id: 'third', name: 'Third', color: 'green', isHost: false, isAlive: true, disconnected: false, hasVoted: false, voteCount: 0 },
+    {
+      id: 'stable-id',
+      name: 'Host',
+      color: 'red',
+      isHost: true,
+      isAlive: true,
+      disconnected: false,
+      hasVoted: false,
+      voteCount: 0,
+    },
+    {
+      id: 'other',
+      name: 'Other',
+      color: 'blue',
+      isHost: false,
+      isAlive: true,
+      disconnected: false,
+      hasVoted: false,
+      voteCount: 0,
+    },
+    {
+      id: 'third',
+      name: 'Third',
+      color: 'green',
+      isHost: false,
+      isAlive: true,
+      disconnected: false,
+      hasVoted: false,
+      voteCount: 0,
+    },
   ];
 }
 function snapshot(extra: any = {}) {
   return {
     room: {
-      code: session.code, myId: 'stable-id', phase: 'lobby', players: players(),
-      settings: { maxPlayers: 10, imposterCount: 1, votingTimerSeconds: 10, wordCategory: 'general', selectedCategories: [], hintMode: false, meaningMode: false },
-      categories: [{ id: 'general', label: 'General' }, { id: 'animals', label: 'Animals' }], customWords: [], ...extra,
-    }, reconnectToken: session.reconnectToken,
+      code: session.code,
+      myId: 'stable-id',
+      phase: 'lobby',
+      players: players(),
+      settings: {
+        maxPlayers: 10,
+        imposterCount: 1,
+        votingTimerSeconds: 10,
+        wordCategory: 'general',
+        selectedCategories: [],
+        hintMode: false,
+        meaningMode: false,
+      },
+      categories: [
+        { id: 'general', label: 'General' },
+        { id: 'animals', label: 'Animals' },
+      ],
+      customWords: [],
+      ...extra,
+    },
+    reconnectToken: session.reconnectToken,
   };
 }
-const receive = (event: string, payload?: any) => act(() => socket.receive(event, payload));
+const receive = (event: string, payload?: any) =>
+  act(() => socket.receive(event, payload));
 beforeEach(() => {
-  vi.clearAllMocks(); socket.listeners.clear(); socket.connected = true; socket.id = 'transport-id'; sessionStorage.clear();
+  vi.clearAllMocks();
+  socket.listeners.clear();
+  socket.connected = true;
+  socket.id = 'transport-id';
+  sessionStorage.clear();
 });
-afterEach(() => { cleanup(); vi.useRealTimers(); });
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 describe('room recovery and authoritative game state', () => {
   test('automatically restores a saved session after refresh and preserves the stable player ID', () => {
@@ -57,11 +124,26 @@ describe('room recovery and authoritative game state', () => {
   test('network reconnect rejoins with the token, never a fresh duplicate player', () => {
     const { result } = renderHook(() => useGame());
     receive('room:created', snapshot());
-    socket.connected = false; receive('disconnect');
+    socket.connected = false;
+    receive('disconnect');
     expect(result.current.connectionStatus).toBe('reconnecting');
-    socket.id = 'new-transport'; socket.connected = true; receive('connect');
+    socket.id = 'new-transport';
+    socket.connected = true;
+    receive('connect');
     expect(socket.emit).toHaveBeenLastCalledWith('room:join', session);
-    receive('room:joined', snapshot({ phase: 'voting', myRole: { isImposter: false, word: 'Volcano' }, myVote: 'other', players: players().map(p => ({ ...p, hasVoted: p.id === 'stable-id' })), timerSeconds: 7 }));
+    receive(
+      'room:joined',
+      snapshot({
+        phase: 'voting',
+        myRole: { isImposter: false, word: 'Volcano' },
+        myVote: 'other',
+        players: players().map((p) => ({
+          ...p,
+          hasVoted: p.id === 'stable-id',
+        })),
+        timerSeconds: 7,
+      }),
+    );
     expect(result.current.myVote).toBe('other');
     expect(result.current.myRole?.word).toBe('Volcano');
     expect(result.current.timer).toBe(7);
@@ -69,7 +151,14 @@ describe('room recovery and authoritative game state', () => {
   });
   test('recovered results include winner, word and identities', () => {
     const { result } = renderHook(() => useGame());
-    const voteResult = { eliminated: null, tie: false, players: players(), winCondition: 'crewmates', word: 'Volcano', revealedPlayers: [] };
+    const voteResult = {
+      eliminated: null,
+      tie: false,
+      players: players(),
+      winCondition: 'crewmates',
+      word: 'Volcano',
+      revealedPlayers: [],
+    };
     receive('room:joined', snapshot({ phase: 'game-over', voteResult }));
     expect(result.current.phase).toBe('game-over');
     expect(result.current.voteResult?.winCondition).toBe('crewmates');
@@ -85,7 +174,9 @@ describe('room recovery and authoritative game state', () => {
   test('offline actions are not buffered and cannot affect a later round', () => {
     const { result } = renderHook(() => useGame());
     receive('room:joined', snapshot());
-    socket.connected = false; receive('disconnect'); socket.emit.mockClear();
+    socket.connected = false;
+    receive('disconnect');
+    socket.emit.mockClear();
     act(() => result.current.actions.submitVote('other'));
     expect(socket.emit).not.toHaveBeenCalled();
     expect(result.current.myVote).toBe(null);
@@ -99,13 +190,17 @@ describe('room recovery and authoritative game state', () => {
     expect(result.current.myVote).toBe(null);
     receive('game:voteAccepted', { votedForId: 'other' });
     expect(result.current.myVote).toBe('other');
-    receive('room:updated', { players: players().filter(p => p.id !== 'other') });
+    receive('room:updated', {
+      players: players().filter((p) => p.id !== 'other'),
+    });
     expect(result.current.myVote).toBe(null);
   });
   test('host ownership comes from the new roster and can be revoked', () => {
     const { result } = renderHook(() => useGame());
     receive('room:joined', snapshot());
-    receive('room:updated', { players: players().map(p => ({ ...p, isHost: p.id === 'other' })) });
+    receive('room:updated', {
+      players: players().map((p) => ({ ...p, isHost: p.id === 'other' })),
+    });
     expect(result.current.isHost).toBe(false);
   });
   test('new votes and replay clear stale progress, roles and guess results', () => {
@@ -143,12 +238,19 @@ describe('room recovery and authoritative game state', () => {
     expect(socket.listeners.get('game:guessResult')?.size).toBe(1);
     expect(socket.listeners.get('connect')?.size).toBe(1);
     unmount();
-    expect([...socket.listeners.values()].every(listeners => listeners.size === 0)).toBe(true);
+    expect(
+      [...socket.listeners.values()].every((listeners) => listeners.size === 0),
+    ).toBe(true);
   });
   test('timers use a deadline and ignore server/phone clock differences', () => {
     vi.useFakeTimers();
     const { result } = renderHook(() => useGame());
-    receive('game:phaseChanged', { phase: 'voting', players: players(), timerSeconds: 10, serverTimestamp: Date.now() + 3600000 });
+    receive('game:phaseChanged', {
+      phase: 'voting',
+      players: players(),
+      timerSeconds: 10,
+      serverTimestamp: Date.now() + 3600000,
+    });
     expect(result.current.timer).toBe(10);
     act(() => vi.advanceTimersByTime(4500));
     expect(result.current.timer).toBe(6);
@@ -160,21 +262,50 @@ describe('room recovery and authoritative game state', () => {
 describe('game controls', () => {
   test('lobby displays the connected count separately and disables starting below three', () => {
     const { result } = renderHook(() => useGame());
-    receive('room:joined', snapshot({ players: players().map(p => ({ ...p, disconnected: p.id === 'third' })) }));
+    receive(
+      'room:joined',
+      snapshot({
+        players: players().map((p) => ({
+          ...p,
+          disconnected: p.id === 'third',
+        })),
+      }),
+    );
     render(<LobbyScreen gameState={result.current} />);
-    expect(screen.getByText('Players (2 online / 10)')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Need at least 3 players' }).hasAttribute('disabled')).toBe(true);
+    expect(screen.getByText('2 online')).toBeTruthy();
+    expect(
+      screen.getByRole('heading', { name: /Players 2 \/ 10/ }),
+    ).toBeTruthy();
+    expect(
+      screen
+        .getByRole('button', { name: 'Need at least 3 players' })
+        .hasAttribute('disabled'),
+    ).toBe(true);
     expect(screen.getByText(/1 reconnecting/)).toBeTruthy();
   });
   test('custom pack selection does not tick all built-in packs by array length', () => {
     const { result } = renderHook(() => useGame());
-    receive('room:joined', snapshot({ settings: { ...snapshot().room.settings, selectedCategories: ['general', 'custom_only'] } }));
+    receive(
+      'room:joined',
+      snapshot({
+        settings: {
+          ...snapshot().room.settings,
+          selectedCategories: ['general', 'custom_only'],
+        },
+      }),
+    );
     render(<LobbyScreen gameState={result.current} />);
     expect(screen.queryByText(/All 2 Packs/)).toBe(null);
   });
   test('an eliminated host can still call a vote', () => {
     const { result } = renderHook(() => useGame());
-    receive('room:joined', snapshot({ phase: 'discussion', myRole: { isImposter: false, word: 'Volcano' } }));
+    receive(
+      'room:joined',
+      snapshot({
+        phase: 'discussion',
+        myRole: { isImposter: false, word: 'Volcano' },
+      }),
+    );
     render(<DeadScreen gameState={result.current} />);
     expect(screen.getByRole('button', { name: 'Call Vote' })).toBeTruthy();
   });
